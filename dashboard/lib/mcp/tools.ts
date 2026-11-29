@@ -80,6 +80,46 @@ const APPROVAL_ID_SCHEMA = {
   description: "Id persetujuan Direktur dari jawaban approval_required. Kirim ulang dengan argumen yang sama persis.",
 };
 
+const CLOCK_SCHEMA = { type: "string", pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$", description: "Jam WIB 24 jam, HH:MM." };
+const SCHEDULE_ITEM_SCHEMA = {
+  type: "object",
+  properties: {
+    start: CLOCK_SCHEMA,
+    end: { ...CLOCK_SCHEMA, type: ["string", "null"] },
+    title: { type: "string", minLength: 1, maxLength: 200 },
+    place: { type: ["string", "null"], maxLength: 120 },
+    pic: { type: "array", maxItems: 8, items: { type: "string", minLength: 1, maxLength: 60 } },
+    topic: { type: ["string", "null"], maxLength: 300 },
+    id: { description: "Dari baca_jadwal; diabaikan." },
+    date: { type: "string", description: "Dari baca_jadwal; harus sama dengan tanggal kiriman." },
+    position: { description: "Dari baca_jadwal; diabaikan." },
+    producer: { description: "Dari baca_jadwal; diabaikan." },
+    createdAt: { description: "Dari baca_jadwal; diabaikan." },
+    taskIds: { description: "Dari baca_jadwal; diabaikan. Butir yang terhubung tugas selalu dipertahankan apa adanya." },
+  },
+  required: ["start", "title"],
+  additionalProperties: false,
+};
+/** Fields baca_jadwal returns that the store manages itself, so a read item can be sent back as it is. */
+const SCHEDULE_READ_ONLY_FIELDS = new Set(["id", "date", "position", "producer", "createdAt", "taskIds"]);
+
+function scheduleSubmission(args: Record<string, unknown>): ReturnType<typeof parseScheduleSubmission> {
+  const items = Array.isArray(args.items)
+    ? args.items.map((item: unknown) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+        const fields = item as Record<string, unknown>;
+        // A read item names its own day; one copied from another day would silently move a meeting.
+        if (fields.date !== undefined && fields.date !== args.date) throw new McpToolError(`Butir jadwal bertanggal ${String(fields.date)}, bukan ${String(args.date)}.`);
+        return Object.fromEntries(Object.entries(fields).filter(([key]) => !SCHEDULE_READ_ONLY_FIELDS.has(key)));
+      })
+    : args.items;
+  try {
+    return parseScheduleSubmission({ date: args.date, items });
+  } catch (error) {
+    throw new McpToolError(error instanceof Error ? error.message : "Format jadwal tidak valid.");
+  }
+}
+
 export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: "agent_overview",
@@ -140,12 +180,16 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: "simpan_jadwal",
-    description: "Perbarui/ganti daftar jadwal Direktur untuk satu tanggal (1–40 butir).",
+    description:
+      "Ganti daftar jadwal Direktur yang tampil di dashboard untuk satu tanggal. Kirim daftar lengkap hari itu (1–40 butir), " +
+      "bukan hanya yang berubah: butir yang tidak dikirim terhapus. Cara paling aman: baca_jadwal tanggal itu, ubah butirnya, " +
+      "kirim balik semua butir apa adanya (kolom id, position, producer, createdAt dan taskIds boleh ikut dan diabaikan). " +
+      "Butir yang terhubung tugas (taskIds tidak kosong) selalu dipertahankan; jangan ubah jam mulai atau judulnya, karena itu menambah butir baru.",
     inputSchema: {
       type: "object",
       properties: {
-        date: { type: "string" },
-        items: { type: "array" },
+        date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Tanggal jadwal, YYYY-MM-DD." },
+        items: { type: "array", minItems: 1, maxItems: 40, items: SCHEDULE_ITEM_SCHEMA },
         request_id: REQUEST_ID_SCHEMA,
         approval_id: APPROVAL_ID_SCHEMA,
       },
@@ -515,12 +559,7 @@ function prepareApproval(tool: McpToolName, args: Record<string, unknown>, now: 
       return { resource: `arahan:${itemId || "baru"}`, summary: `Arahan baru: "${title}"${args.note ? `. Catatan: ${short(args.note, 160)}` : ""}` };
     }
     case "simpan_jadwal": {
-      let parsed;
-      try {
-        parsed = parseScheduleSubmission({ date: args.date, items: args.items });
-      } catch (error) {
-        throw new McpToolError(error instanceof Error ? error.message : "Format jadwal tidak valid.");
-      }
+      const parsed = scheduleSubmission(args);
       const titles = parsed.items.slice(0, 4).map((item) => `${item.start} ${item.title.slice(0, 40)}`).join("; ");
       return { resource: `jadwal:${parsed.date}`, summary: `Ganti jadwal Direktur ${parsed.date}: ${parsed.items.length} agenda (${titles}${parsed.items.length > 4 ? "; …" : ""})` };
     }
@@ -955,12 +994,7 @@ async function runTool(name: string, args: Record<string, unknown>, ctx: McpAuth
 
     case "simpan_jadwal":
     case "schedule_replace": {
-      let parsed;
-      try {
-        parsed = parseScheduleSubmission({ date: args.date, items: args.items });
-      } catch (error) {
-        throw new McpToolError(error instanceof Error ? error.message : "Format jadwal tidak valid.");
-      }
+      const parsed = scheduleSubmission(args);
       assertNoPhi(parsed);
       if (!ctx.config) {
         return {
