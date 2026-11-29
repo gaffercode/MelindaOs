@@ -326,10 +326,11 @@ async function readKnowledgeDocuments(root: string, chunks?: KnowledgeChunk[]): 
     const department = readScalar(frontmatter, "department");
     const lastReviewed = readScalar(frontmatter, "last_reviewed");
     const tags = readTags(frontmatter);
+    const authorityLevel = readScalar(frontmatter, "authority_level");
     const bodyForSearch = category === "A" ? body.replace(/<[^>]+>/g, " ") : "";
     const fills = aiFills.get(relativePath);
     if (chunks && category === "A") chunks.push(...chunkDocument({ docId, path: relativePath, title, body }));
-    documents.push({ path: relativePath, category, title, docId, domain, department, lastReviewed, tags, searchableText: `${title} ${docId} ${domain} ${department} ${tags.join(" ")} ${relativePath} ${bodyForSearch}`.toLowerCase(), ...(fills ? { aiFills: fills } : {}) });
+    documents.push({ path: relativePath, category, title, docId, domain, department, lastReviewed, tags, searchableText: `${title} ${docId} ${domain} ${department} ${tags.join(" ")} ${relativePath} ${bodyForSearch}`.toLowerCase(), ...(fills ? { aiFills: fills } : {}), ...(authorityLevel ? { authorityLevel } : {}) });
   }
   chunks?.sort((left, right) => left.path.localeCompare(right.path));
   return documents.sort((left, right) => left.title.localeCompare(right.title));

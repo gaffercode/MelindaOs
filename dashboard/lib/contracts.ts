@@ -37,6 +37,8 @@ export interface KnowledgeDocument {
   tags: string[];
   searchableText: string;
   aiFills?: AiFill[];
+  /** Frontmatter `authority_level`, for example `L5_CLINICAL_ONLY`; absent when the document sets none. */
+  authorityLevel?: string;
 }
 
 /** One `##`/`###` section of an approved category A document; `id` is `${docId}#${slug(headingPath)}`. */

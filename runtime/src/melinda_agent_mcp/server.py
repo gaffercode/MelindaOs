@@ -226,8 +226,28 @@ def _doc_record(root: Path, file_path: Path) -> dict[str, Any] | None:
         "department": str(fm.get("department") or ""),
         "status": status,
         "tags": fm.get("tags") if isinstance(fm.get("tags"), list) else [],
+        "authority_level": str(fm.get("authority_level") or ""),
         "raw": raw,
     }
+
+
+# Knowledge an agent may never list, search or read; only the operator's own stdio session (started by main()) sees it.
+_AGENT_HIDDEN_AUTHORITY = "L5_CLINICAL_ONLY"
+# Non-Markdown files (PDF sources) carry no frontmatter, so over HTTP the clinical folder is closed to the raw file tools.
+_AGENT_HIDDEN_FILE_PREFIX = "knowledge/06_CLINICAL_SAFETY/"
+
+
+def _hidden_from_caller(record: dict[str, Any] | None) -> bool:
+    return not _STDIO_SESSION and record is not None and record.get("authority_level") == _AGENT_HIDDEN_AUTHORITY
+
+
+def _file_hidden_from_caller(root: Path, target: Path) -> bool:
+    if _STDIO_SESSION:
+        return False
+    rel = target.relative_to(root).as_posix()
+    if rel.casefold().startswith(_AGENT_HIDDEN_FILE_PREFIX.casefold()):
+        return True
+    return rel.startswith("knowledge/") and _hidden_from_caller(_doc_record(root, target))
 
 
 def _iter_knowledge_docs(root: Path) -> list[dict[str, Any]]:
@@ -243,7 +263,7 @@ def _iter_knowledge_docs(root: Path) -> list[dict[str, Any]]:
             if not file_path.is_file() or any(part in _SKIP_PARTS for part in file_path.parts):
                 continue
             record = _doc_record(root, file_path)
-            if record is not None:
+            if record is not None and not _hidden_from_caller(record):
                 docs.append(record)
     return docs
 
@@ -387,7 +407,7 @@ def knowledge_get(path: str) -> dict[str, Any]:
         candidates.append(f"knowledge/{query}")
     for candidate in candidates:
         resolved = _safe_resolve_under(root / "knowledge", candidate.removeprefix("knowledge/"))
-        if resolved and resolved.is_file():
+        if resolved and resolved.is_file() and not _file_hidden_from_caller(root, resolved):
             record = _doc_record(root, resolved)
             if record:
                 return {"status": "ok", "document": record}
@@ -462,7 +482,7 @@ def files_list(folder: str = "docs") -> dict[str, Any]:
     files = [
         p.relative_to(root).as_posix()
         for p in sorted(base.rglob("*"))
-        if p.is_file() and not any(part in _SKIP_PARTS for part in p.parts)
+        if p.is_file() and not any(part in _SKIP_PARTS for part in p.parts) and not _file_hidden_from_caller(root, p)
     ]
     return {"folder": normalized, "count": len(files), "files": files[:500]}
 
@@ -479,7 +499,7 @@ def file_read(path: str) -> dict[str, Any]:
         if cleaned == allowed_root or cleaned.startswith(f"{allowed_root}/"):
             rel = cleaned.removeprefix(f"{allowed_root}/")
             target = _safe_resolve_under(root / allowed_root, rel)
-            if target and target.is_file():
+            if target and target.is_file() and not _file_hidden_from_caller(root, target):
                 return {
                     "status": "ok",
                     "path": target.relative_to(root).as_posix(),

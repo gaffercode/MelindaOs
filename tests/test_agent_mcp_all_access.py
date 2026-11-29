@@ -261,3 +261,48 @@ def test_dashboard_mcp_call_falls_back_locally_when_url_unset(monkeypatch):
     overview = agent_mcp.dashboard_mcp_call("agent_overview")
     assert overview["access_mode"] == "ALL_ACCESS"
     assert json.loads(json.dumps(overview))["status"] == "ok"
+
+
+def _clinical_root(tmp_path):
+    clinical = tmp_path / "knowledge" / "06_CLINICAL_SAFETY" / "sintetis"
+    clinical.mkdir(parents=True)
+    (clinical / "kb-klinis-sop-sintetis.md").write_text(
+        '---\ndoc_id: "SOP-KLI-SINTETIS"\ntitle: "SOP Klinis Sintetis"\nauthority_level: L5_CLINICAL_ONLY\n'
+        "governance:\n  status: APPROVED\n---\n# SOP Klinis Sintetis\n\nProsedur sintetis.\n",
+        encoding="utf-8",
+    )
+    (clinical / "sumber.pdf").write_bytes(b"%PDF-1.4 sintetis")
+    admin = tmp_path / "knowledge" / "01_HOSPITAL"
+    admin.mkdir(parents=True)
+    (admin / "kb-operasional-sintetis.md").write_text(
+        '---\ndoc_id: "SOP-OPS-SINTETIS"\ntitle: "SOP Operasional Sintetis"\nauthority_level: L0_OBSERVE\n'
+        "governance:\n  status: APPROVED\n---\n# SOP Operasional Sintetis\n\nProsedur sintetis.\n",
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def test_http_caller_never_sees_l5_clinical_documents(tmp_path, monkeypatch):
+    monkeypatch.setenv("MELINDAOS_ROOT", str(_clinical_root(tmp_path)))
+    monkeypatch.setattr(agent_mcp, "_STDIO_SESSION", False)
+    clinical = "knowledge/06_CLINICAL_SAFETY/sintetis/kb-klinis-sop-sintetis.md"
+    listed = [d["path"] for d in agent_mcp.knowledge_list()["documents"]]
+    assert listed == ["knowledge/01_HOSPITAL/kb-operasional-sintetis.md"]
+    assert [r["path"] for r in agent_mcp.knowledge_search("sintetis")["results"]] == listed
+    for target in (clinical, "06_CLINICAL_SAFETY/sintetis/kb-klinis-sop-sintetis.md", "SOP-KLI-SINTETIS"):
+        assert agent_mcp.knowledge_get(target)["status"] == "not_found"
+    assert agent_mcp.file_read(clinical)["status"] == "not_found"
+    assert agent_mcp.file_read("knowledge/06_CLINICAL_SAFETY/sintetis/sumber.pdf")["status"] == "not_found"
+    assert agent_mcp.files_list("knowledge")["files"] == listed
+    assert agent_mcp.agent_overview()["knowledge_count"] == 1
+    assert agent_mcp.knowledge_get("SOP-OPS-SINTETIS")["status"] == "ok"
+
+
+def test_operator_stdio_session_still_reads_l5_clinical_documents(tmp_path, monkeypatch):
+    monkeypatch.setenv("MELINDAOS_ROOT", str(_clinical_root(tmp_path)))
+    monkeypatch.setattr(agent_mcp, "_STDIO_SESSION", True)
+    assert len(agent_mcp.knowledge_list()["documents"]) == 2
+    fetched = agent_mcp.knowledge_get("SOP-KLI-SINTETIS")
+    assert fetched["status"] == "ok"
+    assert fetched["document"]["authority_level"] == "L5_CLINICAL_ONLY"
+    assert len(agent_mcp.files_list("knowledge")["files"]) == 3
