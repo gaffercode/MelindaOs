@@ -58,7 +58,7 @@ const profile = (id: McpAgentId, label: string, tools: readonly McpToolName[]): 
 
 const PROFILES: Readonly<Record<McpAgentId, McpAgentProfile>> = {
   katt: profile("katt", "Katt (komunikasi dan routing)", ADMIN_READ),
-  atlasdot: profile("atlasdot", "AtlasDot (koordinasi eksekutif)", [...ADMIN_READ, ...KNOWLEDGE_READ, "baca_medify", "ubah_status_tugas"]),
+  atlasdot: profile("atlasdot", "AtlasDot (koordinasi eksekutif)", [...ADMIN_READ, ...KNOWLEDGE_READ, "baca_medify", "ubah_status_tugas", "simpan_jadwal"]),
   "claude-duet": profile("claude-duet", "Claude Duet (riset dan assurance)", ["agent_overview", ...KNOWLEDGE_READ, "baca_task_vault", "baca_morning_brief", "baca_warta", "baca_medify"]),
   "grok-ops": profile("grok-ops", "Grok OPS (operasional)", [...ADMIN_READ, "baca_medify", "ubah_status_tugas", "sinkronkan_halaman"]),
   "director-legacy": profile("director-legacy", "Token bersama lama (migrasi)", ALL_TOOLS.filter((tool) => !CLINICAL_TOOLS.includes(tool))),
