@@ -112,6 +112,11 @@ async function handleJsonRpcMessage(message: unknown, ctx: McpAuthContext) {
 }
 
 export async function handleMcpGet(request: Request): Promise<Response> {
+  // Streamable HTTP clients open GET with Accept: text/event-stream for server messages. This server has no SSE stream,
+  // and the MCP spec asks for 405 then; answering with discovery JSON makes clients reconnect in a loop.
+  if (request.headers.get("accept")?.includes("text/event-stream")) {
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
   const ctx = await authenticateMcp(request);
   return jsonResponse({
     status: "ready",
