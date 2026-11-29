@@ -48,12 +48,15 @@ describe("agent permission profiles", () => {
     }
     expect(agentMayUse("atlasdot", "ubah_status_tugas")).toBe(true);
     expect(agentMayUse("grok-ops", "sinkronkan_halaman")).toBe(true);
-    expect(agentMayUse("atlasdot", "simpan_jadwal")).toBe(false);
+    expect(agentMayUse("atlasdot", "simpan_jadwal")).toBe(true);
+    expect(agentMayUse("katt", "simpan_jadwal")).toBe(false);
+    expect(agentMayUse("grok-ops", "simpan_jadwal")).toBe(false);
     expect(agentMayUse("atlasdot", "buat_arahan")).toBe(false);
   });
 
   it("authorise an alias as the tool it stands for and deny unknown names and agents", () => {
-    expect(agentMayUse("atlasdot", "schedule_replace")).toBe(false);
+    expect(agentMayUse("atlasdot", "schedule_replace")).toBe(true);
+    expect(agentMayUse("grok-ops", "schedule_replace")).toBe(false);
     expect(agentMayUse("katt", "knowledge_get")).toBe(false);
     expect(agentMayUse("claude-duet", "knowledge_get")).toBe(true);
     expect(agentMayUse("katt", "hapus_semua")).toBe(false);
@@ -160,7 +163,8 @@ describe("/api/mcp with agent tokens", () => {
     for (const [token, name] of [
       [TOKENS.katt, "ubah_status_tugas"],
       [TOKENS.katt, "knowledge_get"],
-      [TOKENS.atlasdot, "schedule_replace"],
+      [TOKENS.atlasdot, "buat_arahan"],
+      [TOKENS["grok-ops"], "schedule_replace"],
       [TOKENS["claude-duet"], "terbitkan_warta"],
       [TOKENS["grok-ops"], "baca_handover"],
       [LEGACY, "baca_insiden"],
