@@ -16,6 +16,7 @@ import { composeNewsEdition } from "../news/news-composer";
 import { parseNewsEdition } from "../news/news-edition-contract";
 import { readNewsEdition } from "../news/news-edition-store";
 import { findPatientIdentifiers, identifierLabels } from "../phi-guard";
+import type { KnowledgeDocument } from "../contracts";
 import { getDashboardData, loadKnowledgeChunks, loadKnowledgeDocuments, searchDocuments } from "../repository";
 import { parseScheduleSubmission } from "../tasks/contract";
 import { forRules, isFinal, isOverdue, reminderState } from "../tasks/rules";
@@ -428,6 +429,14 @@ async function safeInstructions(ctx: McpAuthContext, now: Date): Promise<BoardIn
 
 const tokenCaller = (ctx: McpAuthContext) => ctx.mode === "agent_token" || ctx.mode === "master_token";
 
+/** Knowledge a token may never list, search or read; only the Director session (and local file mode) sees it. */
+const TOKEN_HIDDEN_AUTHORITY = "L5_CLINICAL_ONLY";
+
+/** The documents this caller may see: a token never gets an L5_CLINICAL_ONLY document, not even its title. */
+function visibleDocuments(docs: KnowledgeDocument[], ctx: McpAuthContext): KnowledgeDocument[] {
+  return tokenCaller(ctx) ? docs.filter((doc) => doc.authorityLevel !== TOKEN_HIDDEN_AUTHORITY) : docs;
+}
+
 /**
  * The caller's request id, scoped to its agent so two agents never share one. Bots that share `director-legacy` are
  * scoped further by credential name, so one bot can neither replay nor consume another bot's approval; a credential
@@ -820,7 +829,7 @@ async function runTool(name: string, args: Record<string, unknown>, ctx: McpAuth
 
     case "daftar_dokumen":
     case "knowledge_list": {
-      let docs = await loadKnowledgeDocuments();
+      let docs = visibleDocuments(await loadKnowledgeDocuments(), ctx);
       if (typeof args.category === "string" && args.category.trim()) {
         const cat = args.category.trim().toUpperCase();
         docs = docs.filter((d) => d.category === cat);
@@ -864,9 +873,14 @@ async function runTool(name: string, args: Record<string, unknown>, ctx: McpAuth
       }
       const query = args.query.trim();
       const limit = typeof args.limit === "number" && Number.isFinite(args.limit) ? Math.min(50, Math.max(1, Math.floor(args.limit))) : 12;
-      const [docs, retriever] = await Promise.all([loadKnowledgeDocuments(), sharedRetriever()]);
+      const [allDocs, retriever] = await Promise.all([loadKnowledgeDocuments(), sharedRetriever()]);
+      const docs = visibleDocuments(allDocs, ctx);
       const docHits = searchDocuments(docs, query, limit);
-      const chunkHits = retriever.search(query, limit);
+      // The chunk index holds every document, so a token asks for more hits and drops chunks of hidden documents.
+      const visiblePaths = new Set(docs.map((doc) => doc.path));
+      const chunkHits = docs.length === allDocs.length
+        ? retriever.search(query, limit)
+        : retriever.search(query, Math.min(200, limit * 4)).filter(({ chunk }) => visiblePaths.has(chunk.path)).slice(0, limit);
       return {
         query,
         documents: docHits,
@@ -888,8 +902,9 @@ async function runTool(name: string, args: Record<string, unknown>, ctx: McpAuth
         throw new McpToolError("Parameter 'path' wajib diisi.");
       }
       const target = args.path.trim().replace(/\\/g, "/").replace(/^\/+/, "");
-      const [docs, chunks] = await Promise.all([loadKnowledgeDocuments(), loadKnowledgeChunks()]);
-      const doc = docs.find(
+      const [allDocs, chunks] = await Promise.all([loadKnowledgeDocuments(), loadKnowledgeChunks()]);
+      // A hidden document answers exactly like a missing one, so a token cannot probe which clinical documents exist.
+      const doc = visibleDocuments(allDocs, ctx).find(
         (d) =>
           d.path === target ||
           d.path === `knowledge/${target}` ||
