@@ -5,7 +5,7 @@ from melinda_agent_mcp import server as agent_mcp
 from melinda_maaf.mcp_auth import get_current_producer_id
 
 
-def _run_auth_request(middleware, headers=()):
+def _run_auth_request(middleware, headers=(), client=("127.0.0.1", 50000)):
     messages = []
     observed = {}
 
@@ -21,7 +21,7 @@ def _run_auth_request(middleware, headers=()):
         messages.append(message)
 
     middleware.app = app
-    scope = {"type": "http", "method": "POST", "path": "/mcp", "headers": list(headers)}
+    scope = {"type": "http", "method": "POST", "path": "/mcp", "headers": list(headers), "client": client}
     asyncio.run(middleware(scope, receive, send))
     return messages[0]["status"], observed.get("producer")
 
@@ -154,6 +154,106 @@ def test_all_access_auth_supports_tokenless_local_and_master_token(monkeypatch):
     )
     assert accepted_status == 204
     assert accepted_producer == "ALL_ACCESS"
+
+
+def test_all_access_mode_does_not_accept_a_tokenless_request_on_the_maaf_server(monkeypatch):
+    from melinda_maaf.mcp_auth import BearerAuthMiddleware
+
+    for var in ("MELINDAOS_MCP_TOKEN", "MELINDAOS_MCP_TOKEN_HASH", "MAAF_MCP_BEARER_FILE", "MELINDA_AGENT_MCP_BEARER_MAP_FILE", "MELINDA_AGENT_MCP_BEARER_FILE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("MAAF_ALL_ACCESS", "1")
+    status, producer = _run_auth_request(BearerAuthMiddleware(None))
+    assert status == 503
+    assert producer is None
+
+
+def test_agent_server_refuses_tokenless_requests_once_allowed_hosts_are_widened(monkeypatch):
+    for var in ("MELINDAOS_MCP_TOKEN", "MELINDAOS_MCP_TOKEN_HASH", "MELINDA_AGENT_MCP_BEARER_FILE", "MELINDA_AGENT_MCP_BEARER_MAP_FILE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.delenv(agent_mcp.ALLOWED_HOSTS_FALLBACK_ENV, raising=False)
+    monkeypatch.setenv(agent_mcp.ALLOWED_HOSTS_ENV, "agent.example.org")
+    status, producer = _run_auth_request(agent_mcp.create_app(), [(b"x-melinda-agent", b"ALFRED")])
+    assert status != 204
+    assert producer is None
+
+
+def test_agent_server_refuses_a_tokenless_request_from_a_remote_peer_even_with_a_localhost_host_header(monkeypatch):
+    for var in ("MELINDAOS_MCP_TOKEN", "MELINDAOS_MCP_TOKEN_HASH", "MELINDA_AGENT_MCP_BEARER_FILE", "MELINDA_AGENT_MCP_BEARER_MAP_FILE",
+                agent_mcp.ALLOWED_HOSTS_ENV, agent_mcp.ALLOWED_HOSTS_FALLBACK_ENV):
+        monkeypatch.delenv(var, raising=False)
+    status, producer = _run_auth_request(agent_mcp.create_app(), [(b"host", b"127.0.0.1:8000")], client=("203.0.113.7", 40000))
+    assert status == 503
+    assert producer is None
+    assert _run_auth_request(agent_mcp.create_app(), [(b"host", b"127.0.0.1:8000")], client=("::1", 40000))[0] == 204
+    assert _run_auth_request(agent_mcp.create_app(), [], client=None)[0] == 503
+    # A proxy can rewrite the peer from a forwarding header, so a forwarded request is never treated as local.
+    for header in (b"x-forwarded-for", b"forwarded", b"x-real-ip"):
+        assert _run_auth_request(agent_mcp.create_app(), [(header, b"127.0.0.1")], client=("127.0.0.1", 40000))[0] == 503
+
+
+def test_agent_server_refuses_when_the_configured_token_file_is_unreadable_or_empty(monkeypatch, tmp_path):
+    for var in ("MELINDAOS_MCP_TOKEN", "MELINDAOS_MCP_TOKEN_HASH", "MELINDA_AGENT_MCP_BEARER_MAP_FILE",
+                agent_mcp.ALLOWED_HOSTS_ENV, agent_mcp.ALLOWED_HOSTS_FALLBACK_ENV):
+        monkeypatch.delenv(var, raising=False)
+    empty = tmp_path / "empty-token"
+    empty.write_bytes(b"  \n")
+    for path in (str(tmp_path / "missing-token"), str(empty), "", "  "):
+        monkeypatch.setenv("MELINDA_AGENT_MCP_BEARER_FILE", path)
+        status, producer = _run_auth_request(agent_mcp.create_app(), [], client=("127.0.0.1", 40000))
+        assert status == 503
+        assert producer is None
+
+
+def test_http_entry_point_serves_the_wrapped_app_on_loopback(monkeypatch):
+    served = {}
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", lambda app, host, port, proxy_headers: served.update(app=app, host=host, port=port, proxy_headers=proxy_headers))
+    monkeypatch.setattr(agent_mcp, "_STDIO_SESSION", False)
+    monkeypatch.setenv("MELINDA_AGENT_MCP_TRANSPORT", "streamable-http")
+    agent_mcp.main()
+    assert type(served["app"]).__name__ == "BearerAuthMiddleware"
+    assert served["host"] == "127.0.0.1"
+    assert served["proxy_headers"] is False
+    assert agent_mcp._STDIO_SESSION is False
+
+
+def test_dashboard_proxy_over_http_never_borrows_the_shared_token(monkeypatch):
+    sent = []
+
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self):
+            return b'{"status": "ok"}'
+
+    def fake_urlopen(req, timeout):
+        sent.append(dict(req.header_items()))
+        return _Response()
+
+    monkeypatch.setattr(agent_mcp.url_request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("MELINDAOS_DASHBOARD_URL", "https://dashboard.example.org")
+    monkeypatch.setenv("MELINDAOS_MCP_TOKEN", "shared-secret-for-test")
+    monkeypatch.delenv("MELINDAOS_DASHBOARD_AGENT_TOKEN", raising=False)
+
+    # Served as `uvicorn ...server:app` the transport env var may be unset or say "stdio"; that must not matter.
+    monkeypatch.setattr(agent_mcp, "_STDIO_SESSION", False)
+    monkeypatch.setenv("MELINDA_AGENT_MCP_TRANSPORT", "stdio")
+    agent_mcp.dashboard_mcp_call("baca_task_vault")
+    assert "Authorization" not in sent[-1]
+
+    monkeypatch.setenv("MELINDAOS_DASHBOARD_AGENT_TOKEN", "agent-secret-for-test")
+    agent_mcp.dashboard_mcp_call("baca_task_vault")
+    assert sent[-1]["Authorization"] == "Bearer agent-secret-for-test"
+
+    monkeypatch.delenv("MELINDAOS_DASHBOARD_AGENT_TOKEN")
+    monkeypatch.setattr(agent_mcp, "_STDIO_SESSION", True)
+    agent_mcp.dashboard_mcp_call("baca_task_vault")
+    assert sent[-1]["Authorization"] == "Bearer shared-secret-for-test"
 
 
 def test_dashboard_mcp_call_falls_back_locally_when_url_unset(monkeypatch):

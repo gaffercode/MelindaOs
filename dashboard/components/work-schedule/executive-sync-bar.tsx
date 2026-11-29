@@ -34,10 +34,22 @@ export function ExecutiveSyncBar({
         throw new Error(err.error || "Sinkronisasi gagal.");
       }
       const data = (await res.json()) as {
+        outcome?: "success" | "partial" | "failed" | "unverified";
         scheduleCount: number;
         openTasksCount: number;
         thirdPartyCount: number;
       };
+      if (data.outcome && data.outcome !== "success") {
+        // Stay on the page so the Director reads the warning instead of a reload that hides it.
+        setNotice(
+          data.outcome === "unverified"
+            ? "Tersimpan, tetapi belum terverifikasi saat dibaca ulang. Periksa halaman lalu sinkronkan lagi bila perlu."
+            : data.outcome === "failed"
+              ? "Sinkronisasi gagal. Coba lagi."
+              : "Sinkronisasi hanya sebagian berhasil. Coba lagi."
+        );
+        return;
+      }
       setNotice(
         `Tersinkron: ${data.scheduleCount} slot jadwal, ${data.openTasksCount} tugas aktif (${data.thirdPartyCount} pihak ke-3).`
       );

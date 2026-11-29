@@ -1,12 +1,13 @@
-import { jsonResponse, rateLimit, readBoundedJson } from "../director/director-api";
+import { DirectorApiError, jsonResponse, rateLimit, readBoundedJson } from "../director/director-api";
 import { logError } from "../log";
-import { authenticateMcp, type McpAuthContext } from "./auth";
+import { agentMayUse, agentProfile } from "./agents";
+import { authenticateMcp, credentialOf, type McpAuthContext } from "./auth";
 import { executeMcpTool, MCP_ICONS, MCP_LOGO_URL, MCP_TOOLS, McpToolError } from "./tools";
 
 const MCP_PROTOCOL_VERSION = "2024-11-05";
 const SERVER_INFO = {
-  name: "melindaos-all-access-mcp",
-  title: "MelindaOS All-Access MCP",
+  name: "melindaos-mcp",
+  title: "MelindaOS MCP",
   version: "1.0.0",
   websiteUrl: "https://melindaos.app",
   iconUrl: MCP_LOGO_URL,
@@ -24,6 +25,8 @@ type JsonRpcRequest = {
   method?: unknown;
   params?: unknown;
 };
+
+const visibleTools = (ctx: McpAuthContext) => MCP_TOOLS.filter((tool) => agentMayUse(ctx.agentId, tool.name));
 
 function rpcResult(id: JsonRpcId, result: unknown) {
   return { jsonrpc: "2.0" as const, id, result };
@@ -49,7 +52,7 @@ async function handleJsonRpcMessage(message: unknown, ctx: McpAuthContext) {
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
-        instructions: `MelindaOS All-Access MCP aktif untuk agent '${ctx.agentId}'. Seluruh tool baca dan tulis terbuka.`,
+        instructions: `MelindaOS MCP aktif untuk agent '${ctx.agentId}'. Hanya tool yang diizinkan untuk agent ini yang tersedia.`,
       });
 
     case "notifications/initialized":
@@ -59,7 +62,7 @@ async function handleJsonRpcMessage(message: unknown, ctx: McpAuthContext) {
       return rpcResult(id, {});
 
     case "tools/list":
-      return rpcResult(id, { tools: MCP_TOOLS });
+      return rpcResult(id, { tools: visibleTools(ctx) });
 
     case "tools/call": {
       const params = req.params;
@@ -81,13 +84,15 @@ async function handleJsonRpcMessage(message: unknown, ctx: McpAuthContext) {
       }
 
       try {
+        // Each tool call counts on its own, so a batch of ten is ten calls, not one request.
+        if (ctx.config) await rateLimit(ctx.config, `mcp-call:${ctx.agentId}:${credentialOf(ctx)}`, MCP_CALLS_PER_MINUTE, 60);
         const output = await executeMcpTool(name, args, ctx);
         return rpcResult(id, {
           content: [{ type: "text", text: JSON.stringify(output, null, 2) }],
           isError: false,
         });
       } catch (error) {
-        if (error instanceof McpToolError) {
+        if (error instanceof McpToolError || (error instanceof DirectorApiError && error.status === 429)) {
           return rpcResult(id, {
             content: [{ type: "text", text: JSON.stringify({ status: "error", message: error.message }) }],
             isError: true,
@@ -116,16 +121,16 @@ export async function handleMcpGet(request: Request): Promise<Response> {
     capabilities: { tools: { listChanged: false } },
     agentId: ctx.agentId,
     authMode: ctx.mode,
-    credential: ctx.credential,
-    accessLevel: "ALL_ACCESS",
-    tools: MCP_TOOLS.map((t) => t.name),
+    credential: credentialOf(ctx),
+    accessLevel: agentProfile(ctx.agentId)?.label ?? null,
+    tools: visibleTools(ctx).map((t) => t.name),
   });
 }
 
 export async function handleMcpPost(request: Request): Promise<Response> {
   const ctx = await authenticateMcp(request);
-  // The limit is per credential, so one bot stuck in a loop cannot throttle the others. File mode has no store to count in.
-  if (ctx.config) await rateLimit(ctx.config, `mcp:${ctx.mode}:${ctx.credential}`, MCP_CALLS_PER_MINUTE, 60);
+  // One bucket per agent and credential, so one noisy bot cannot use up another's limit. File mode has no store to count in.
+  if (ctx.config) await rateLimit(ctx.config, `mcp:${ctx.agentId}:${credentialOf(ctx)}`, MCP_CALLS_PER_MINUTE, 60);
   const body = await readBoundedJson(request, MAX_MCP_BODY_BYTES);
 
   if (Array.isArray(body)) {

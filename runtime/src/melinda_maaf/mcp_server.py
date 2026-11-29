@@ -40,8 +40,7 @@ def _actor() -> str:
 
 
 def _is_preapproved(tool: str) -> bool:
-    if _is_all_access():
-        return True
+    # All-access mode names the actor only; an L3 pre-approval is always an explicit list.
     allowed = {x.strip() for x in os.getenv("MAAF_PREAPPROVED_L3", "").split(",") if x.strip()}
     return "*" in allowed or tool in allowed
 

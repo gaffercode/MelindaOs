@@ -9,6 +9,7 @@ import { LoadingState } from "../loading-state";
 import { sessionResponse } from "@/lib/client-api";
 import type { PublicPrincipal } from "@/lib/access/access-control";
 import { AgentDraftReview } from "../agents/agent-draft-review";
+import { AgentApprovalReview } from "../agents/agent-approval-review";
 
 export function ReviewActions({ confirmed, reason, busy, onReview }: { confirmed: boolean; reason: string; busy: boolean; onReview: (action: "approve-and-publish" | "reject") => void }) {
   return <div className="director-review-actions"><button className="director-button" type="button" disabled={busy || !confirmed} onClick={() => onReview("approve-and-publish")}>Tandai sudah diperiksa</button><button className="button-secondary" type="button" disabled={busy || !reason.trim()} onClick={() => onReview("reject")}>Tolak laporan</button></div>;
@@ -85,6 +86,7 @@ export function DirectorReview({ date, principal, allowedPages }: { date: string
         <ReviewActions confirmed={confirmed} reason={reason} busy={busy} onReview={(action) => void review(action)} />
       </> : <p className="director-empty">Pilih laporan untuk memeriksa isi dan sumbernya.</p>}</div></section></div>}
     {selected && <section aria-label="Pratinjau laporan" className="director-review-preview"><h2>Isi kiriman</h2><DirectorCenter embedded result={{ data: selected.payload.brief, status: "available", message: "PRATINJAU KIRIMAN · dashboard menampilkan versi valid terbaru untuk tanggal ini", provenance: selected.payload.provenance }} today={date} /></section>}
+    <AgentApprovalReview />
     <AgentDraftReview />
   </div></DirectorShell>;
 }

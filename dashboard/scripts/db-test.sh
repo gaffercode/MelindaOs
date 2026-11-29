@@ -24,6 +24,7 @@ for file in supabase/tests/*.sql; do
 done
 if [ "$status" -eq 0 ]; then
   if node scripts/db-test-concurrency.mjs; then echo "PASS two-connection concurrency"; else echo "FAIL two-connection concurrency"; status=1; fi
+  if node scripts/db-test-agent-gate.mjs; then echo "PASS agent gate concurrency"; else echo "FAIL agent gate concurrency"; status=1; fi
 fi
 if [ "$status" -eq 0 ]; then
   # The dummy seed (invented rows only) must stay valid against the current schema and be safe to run twice.

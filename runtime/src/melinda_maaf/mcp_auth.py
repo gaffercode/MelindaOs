@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -36,6 +37,22 @@ def get_current_producer_id() -> str:
     return current_producer_id.get()
 
 
+_FORWARDING_HEADERS = frozenset({b"forwarded", b"x-forwarded-for", b"x-real-ip"})
+
+
+def _is_loopback_peer(scope: dict[str, Any]) -> bool:
+    client = scope.get("client")
+    if not client:
+        return False
+    # A forwarded request came through a proxy, and a proxy header can rewrite the peer, so it is never local.
+    if any(key.lower() in _FORWARDING_HEADERS for key, _ in scope.get("headers", [])):
+        return False
+    try:
+        return ipaddress.ip_address(str(client[0])).is_loopback
+    except ValueError:
+        return False
+
+
 class BearerAuthMiddleware:
     """Fail-closed bearer authentication for every MCP HTTP request."""
 
@@ -51,13 +68,6 @@ class BearerAuthMiddleware:
         self.allow_tokenless = allow_tokenless
 
     @staticmethod
-    def _is_all_access_mode() -> bool:
-        for var in ("MAAF_ALL_ACCESS", "MELINDAOS_MCP_ALL_ACCESS"):
-            if os.getenv(var, "").strip().lower() in {"1", "true", "yes", "all"}:
-                return True
-        return False
-
-    @staticmethod
     def _master_token_hash() -> str | None:
         raw_hash = os.getenv(MASTER_TOKEN_HASH_ENV, "").strip().lower()
         if raw_hash and len(raw_hash) == 64 and all(c in "0123456789abcdef" for c in raw_hash):
@@ -68,14 +78,17 @@ class BearerAuthMiddleware:
         return None
 
     def _read_token(self) -> bytes | None:
-        credential_path = os.getenv(self.credential_file_env)
-        if not credential_path:
+        """None when no token file is configured; b"" when one is configured but blank, unreadable or empty (fails closed)."""
+        credential_path = os.environ.get(self.credential_file_env)
+        if credential_path is None:
             return None
+        # A variable that is set but blank (an unset substitution such as `${SECRET_PATH}`) is a broken setup, not "no token".
+        if not credential_path.strip():
+            return b""
         try:
-            token = Path(credential_path).read_bytes().strip()
+            return Path(credential_path).read_bytes().strip()
         except OSError:
-            return None
-        return token or None
+            return b""
 
     def _read_bearer_map(self, map_path: str) -> dict[str, str]:
         """Read and validate the per-producer bearer map. Raises on any problem."""
@@ -190,8 +203,15 @@ class BearerAuthMiddleware:
             return
 
         token = self._read_token()
+        if token == b"":
+            # A token file that is configured but unreadable or empty is a broken setup, never a reason to drop the token.
+            self._reset_producer(scope)
+            await self._reject(send, 503, b"authentication_not_configured")
+            return
         if token is None:
-            if self.allow_tokenless or self._is_all_access_mode():
+            # Only an explicitly local server runs without a token, and only for a loopback peer (the TCP address, which the
+            # caller cannot choose the way it chooses a Host header); all-access mode names the actor, it does not open the door.
+            if self.allow_tokenless and _is_loopback_peer(scope):
                 self._accept_producer(scope, SHARED_AGENT_ID)
                 await self.app(scope, receive, send)
                 return

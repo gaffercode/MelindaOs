@@ -38,4 +38,5 @@ export const MIGRATION_NAMES: readonly string[] = [
   "202611220001_clinical_entries",
   "202611220002_melinda_actions",
   "202611220003_schedule_overrides",
+  "202611280001_agent_approvals_audit",
 ];

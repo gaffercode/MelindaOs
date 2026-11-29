@@ -108,6 +108,8 @@ export const API_PERMISSIONS: readonly RouteRule[] = [
   { pattern: `${D}/agent-drafts`, permission: "director.only" },
   { pattern: `${D}/agent-drafts/[id]`, permission: "director.only" },
   { pattern: `${D}/agent-drafts/[id]/unduh`, permission: "director.only" },
+  { pattern: `${D}/agent-approvals`, permission: "director.only" },
+  { pattern: `${D}/agent-approvals/[id]`, permission: "director.only" },
   { pattern: `${D}/klinis`, permission: "clinical.use" },
   { pattern: `${D}/klinis/[id]`, permission: "clinical.use" },
   { pattern: `${D}/referrals/[id]`, methods: ["POST"], permission: "executive.view" },

@@ -3,7 +3,7 @@ import { detectFacts } from "../composer/facts";
 import { readSatusehatSnapshot } from "../satusehat/satusehat-snapshot-store";
 import { satusehatOAuthConfigured } from "../satusehat/satusehat-oauth-client";
 import { pullAndStoreSatusehatSnapshot } from "../satusehat/satusehat-sync-api";
-import { submitDailyDocument } from "../daily/daily-documents";
+import { submitDailyDocument, type DailyDocumentReceipt } from "../daily/daily-documents";
 import { canonicalHash } from "../director/director-store";
 import type { DirectorAuthConfiguration } from "../director/director-auth";
 import { wibDate } from "../director/director-data";
@@ -13,7 +13,7 @@ import type { MedifySnapshot } from "../medify/medify-snapshot-contract";
 import { readMedifySnapshot } from "../medify/medify-snapshot-store";
 import { composeNewsEdition } from "../news/news-composer";
 import type { ScheduleItemInput } from "../tasks/contract";
-import { replaceSchedule, vaultLedger } from "../tasks/store";
+import { listSchedule, replaceSchedule, vaultLedger } from "../tasks/store";
 import { buildEnrichedScheduleForRole } from "./fallbacks";
 import { readScheduleOverrides } from "./schedule-overrides";
 import {
@@ -33,6 +33,8 @@ export interface VaultFeedbackRequest {
   readonly actorRole: string;
   readonly actorLabel: string;
   readonly scheduleSlotId?: string | null;
+  /** Caller-chosen id kept across retries: the same id stores one row, and the same id with other content is refused. */
+  readonly requestId?: string;
 }
 
 export interface VaultFeedbackResult {
@@ -109,7 +111,7 @@ export async function submitVaultTaskFeedback(
     {
       ...instructionPayload,
       reviewerId: input.actorLabel,
-      key: `vault-${task.id}-${Date.now()}`,
+      key: input.requestId ? `vault-${task.id}-req-${input.requestId}` : `vault-${task.id}-${Date.now()}`,
       requestHash: canonicalHash(instructionPayload),
     },
     "melinda_director_instructions"
@@ -126,8 +128,31 @@ export async function submitVaultTaskFeedback(
 
 export { buildEnrichedScheduleForRole, buildFallbackBoardSchedule, buildFallbackOfficePlan } from "./fallbacks";
 
+/** `verified`: the schedule was read back, or the store answered with the stored brief or news row for the date. */
+export interface SyncStep {
+  readonly status: "ok" | "failed";
+  readonly verified: boolean;
+}
+
+/**
+ * failed: no write stored; partial: some writes failed, or the ledger read failed so the writes used the baseline;
+ * unverified: every write stored but a check failed; success: all stored and checked.
+ */
+export type SyncOutcome = "success" | "partial" | "failed" | "unverified";
+
+export function syncOutcome(ledger: SyncStep, writes: readonly SyncStep[]): SyncOutcome {
+  const failed = writes.filter((step) => step.status === "failed").length;
+  if (failed === writes.length) return "failed";
+  if (failed > 0 || ledger.status === "failed") return "partial";
+  return writes.every((step) => step.verified) ? "success" : "unverified";
+}
+
+const FAILED_STEP: SyncStep = { status: "failed", verified: false };
+
 export interface SyncTodayResult {
   readonly date: string;
+  readonly outcome: SyncOutcome;
+  readonly steps: { readonly ledger: SyncStep; readonly schedule: SyncStep; readonly brief: SyncStep; readonly news: SyncStep };
   readonly scheduleCount: number;
   readonly openTasksCount: number;
   readonly thirdPartyCount: number;
@@ -157,14 +182,22 @@ export async function syncTodayAllPages(
   // republished brief would carry no hospital numbers and replace one that had them.
   snapshot ??= (await readMedifySnapshot(date)).snapshot;
   const nowIso = new Date().toISOString();
-  const instructions: Instruction[] = await vaultLedger(config, { now: nowIso }).catch(() => []);
+  // Without the ledger the schedule and counts fall back to the baseline, so that step is reported as failed.
+  let ledger: SyncStep = { status: "ok", verified: true };
+  const instructions: Instruction[] = await vaultLedger(config, { now: nowIso }).catch((error: unknown) => {
+    logError("sync_today_ledger", error);
+    ledger = FAILED_STEP;
+    return [];
+  });
 
   const overrides = await readScheduleOverrides(config, date, "direktur");
   const { slots, tasks } = buildEnrichedScheduleForRole(date, "direktur", instructions, overrides);
   const scheduleItems = directorScheduleItems(slots);
 
+  let schedule: SyncStep = FAILED_STEP;
   try {
     await replaceSchedule(config, { date, items: scheduleItems, producer: "melinda-sync-today" });
+    schedule = { status: "ok", verified: await scheduleReadBack(config, date, scheduleItems) };
   } catch (error) {
     logError("sync_today_replace_schedule", error);
   }
@@ -191,29 +224,30 @@ export async function syncTodayAllPages(
     overrides,
   });
 
-  let briefComposed = false;
+  let briefStep: SyncStep = FAILED_STEP;
   try {
-    await submitDailyDocument(config, "management_brief", {
+    const receipt = await submitDailyDocument(config, "management_brief", {
       producerId: "melinda-sync-today",
-      key: `sync-brief-${date}-${Date.now()}`,
+      // Keyed by content: a retried sync that composes the same brief stores no second revision.
+      key: `sync-brief-${date}-${canonicalHash(brief).slice(0, 16)}`,
       date,
       payload: brief,
     });
-    briefComposed = true;
+    briefStep = { status: "ok", verified: storedReceipt(receipt, date, brief) };
   } catch (error) {
     logError("sync_today_brief", error);
   }
 
   const edition = composeNewsEdition({ date, snapshot, instructions, overrides });
-  let newsComposed = false;
+  let newsStep: SyncStep = FAILED_STEP;
   try {
-    await submitDailyDocument(config, "news_edition", {
+    const receipt = await submitDailyDocument(config, "news_edition", {
       producerId: "melinda-sync-today",
-      key: `sync-news-${date}-${Date.now()}`,
+      key: `sync-news-${date}-${canonicalHash(edition).slice(0, 16)}`,
       date,
       payload: edition,
     });
-    newsComposed = true;
+    newsStep = { status: "ok", verified: storedReceipt(receipt, date, edition) };
   } catch (error) {
     logError("sync_today_news", error);
   }
@@ -221,11 +255,31 @@ export async function syncTodayAllPages(
   const openTasks = tasks.filter((t) => t.status !== "selesai");
   return {
     date,
-    scheduleCount: scheduleItems.length,
+    outcome: syncOutcome(ledger, [schedule, briefStep, newsStep]),
+    steps: { ledger, schedule, brief: briefStep, news: newsStep },
+    scheduleCount: schedule.status === "ok" ? scheduleItems.length : 0,
     openTasksCount: openTasks.length,
     thirdPartyCount: openTasks.filter((t) => t.status === "pending_pihak_ketiga").length,
     waitingNoviaCount: openTasks.filter((t) => t.status === "menunggu_verifikasi_novia").length,
-    briefComposed,
-    newsComposed,
+    briefComposed: briefStep.status === "ok",
+    newsComposed: newsStep.status === "ok",
   };
+}
+
+/** Every written row must be back in the stored day; the store may also keep older rows that instructions link to. */
+export async function scheduleReadBack(config: DirectorAuthConfiguration, date: string, written: readonly ScheduleItemInput[]): Promise<boolean> {
+  try {
+    const { items } = await listSchedule(config, { date });
+    if (!Array.isArray(items)) return false;
+    const stored = new Set(items.map((row) => `${row.start}|${row.title}`));
+    return written.every((row) => stored.has(`${row.start}|${row.title}`));
+  } catch (error) {
+    logError("sync_today_schedule_read_back", error);
+    return false;
+  }
+}
+
+/** The store answered with a row for this date that holds exactly the payload sent. */
+function storedReceipt(receipt: DailyDocumentReceipt | null | undefined, date: string, payload: unknown): boolean {
+  return Boolean(receipt?.id) && receipt?.date === date && receipt?.payloadHash === canonicalHash(payload);
 }
