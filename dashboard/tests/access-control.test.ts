@@ -284,6 +284,14 @@ describe("permission matrix snapshots", () => {
           "permission": "director.only",
         },
         {
+          "pattern": "/api/director/agent-approvals",
+          "permission": "director.only",
+        },
+        {
+          "pattern": "/api/director/agent-approvals/[id]",
+          "permission": "director.only",
+        },
+        {
           "pattern": "/api/director/klinis",
           "permission": "clinical.use",
         },

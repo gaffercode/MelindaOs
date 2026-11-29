@@ -239,7 +239,11 @@ async function run(config: DirectorAuthConfiguration, actionId: string, payload:
     }
     case "sinkron": {
       const result = await syncTodayAllPages(config, payload.date);
-      return `Halaman ${result.date} disinkronkan.`;
+      if (result.outcome === "success") return `Halaman ${result.date} disinkronkan.`;
+      const failed = Object.entries(result.steps).filter(([, step]) => step.status === "failed").map(([name]) => name);
+      return result.outcome === "unverified"
+        ? `Halaman ${result.date} disimpan, tetapi hasilnya belum terverifikasi saat dibaca ulang.`
+        : `Sinkronisasi ${result.date} ${result.outcome === "failed" ? "gagal" : "hanya sebagian"}; gagal: ${failed.join(", ")}.`;
     }
     case "ubah_jadwal": {
       const { change } = payload;

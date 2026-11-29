@@ -7,32 +7,44 @@ import {
   protectedDirectorMode,
   type DirectorAuthConfiguration,
 } from "../director/director-auth";
-import { logInfo } from "../log";
+import { logError, logInfo } from "../log";
+import { McpAgentConfigError, parseAgentTokenHashes, type McpAgentId } from "./agents";
 
-/** Every MCP caller shares one identity for permissions; `credential` only says which token was used. */
-export const SHARED_AGENT_ID = "ALL_ACCESS";
-
-export type McpAuthMode = "file" | "master_token" | "director_session";
+/**
+ * agent_token: an agent's own token (MELINDAOS_MCP_AGENT_TOKENS); master_token: a legacy credential, either the old shared
+ * token or a per-bot token from MELINDAOS_MCP_TOKEN_HASHES, all of which run as `director-legacy`.
+ */
+export type McpAuthMode = "file" | "master_token" | "agent_token" | "director_session";
 
 export type McpAuthContext = {
-  agentId: string;
+  agentId: McpAgentId;
   mode: McpAuthMode;
   /**
-   * Which credential opened the request: a bot name from MELINDAOS_MCP_TOKEN_HASHES, "shared" for the
-   * legacy MELINDAOS_MCP_TOKEN(_HASH), "director" for the login cookie, "local" for file mode.
-   * Used for logs, rate limits and audit rows; never for permissions.
+   * Which credential opened the request: a bot name from MELINDAOS_MCP_TOKEN_HASHES, "shared" for the old shared token,
+   * the agent id for an agent token, "director" or "local". Used for logs, rate limits, audit rows and to keep one bot's
+   * request ids apart from another's; never for permissions. Absent means "shared" for a legacy token, else the agent id.
    */
-  credential: string;
+  credential?: string;
   config: DirectorAuthConfiguration | null;
 };
+
+/** The credential name; absent, a legacy token is the old shared one and anything else is named by its agent. */
+export function credentialOf(ctx: McpAuthContext): string {
+  return ctx.credential ?? (ctx.mode === "master_token" ? "shared" : ctx.agentId);
+}
+
+/** True for a legacy per-bot token, the only credential whose name the operator chooses. */
+export function isBotCredential(ctx: McpAuthContext): boolean {
+  return ctx.mode === "master_token" && credentialOf(ctx) !== "shared";
+}
 
 /** Credential names the server assigns itself; a bot entry may not take them. */
 const RESERVED_CREDENTIALS = new Set(["shared", "director", "local"]);
 const CREDENTIAL_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const SHA256_HEX = /^[a-f0-9]{64}$/;
-const CONFIG_INVALID = "Konfigurasi token MCP di server tidak valid.";
+const CONFIG_INVALID = "Konfigurasi kredensial agent MCP tidak valid.";
 
-type CredentialHash = { name: string; hash: string };
+type BotHash = { name: string; hash: string };
 
 function equalHex(left: string, right: string): boolean {
   const a = Buffer.from(left, "utf8");
@@ -40,7 +52,7 @@ function equalHex(left: string, right: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function legacyTokenHash(): string | null {
+function configuredTokenHash(): string | null {
   const rawHash = process.env.MELINDAOS_MCP_TOKEN_HASH?.trim().toLowerCase() ?? "";
   if (SHA256_HEX.test(rawHash)) return rawHash;
   const rawToken = process.env.MELINDAOS_MCP_TOKEN?.trim() ?? "";
@@ -49,16 +61,14 @@ function legacyTokenHash(): string | null {
 }
 
 /**
- * MELINDAOS_MCP_TOKEN_HASHES holds one entry per bot: `name=sha256hex`, comma-separated.
- * Any malformed entry makes the whole setting invalid (fail closed), so a typo never silently
- * locks one bot out while the others keep working.
+ * Per-bot legacy tokens: MELINDAOS_MCP_TOKEN_HASHES holds `name=sha256hex` entries, comma-separated. Any malformed entry
+ * makes the whole setting invalid (503), so a typo never silently locks one bot out.
  */
-function botTokenHashes(): CredentialHash[] {
-  const raw = process.env.MELINDAOS_MCP_TOKEN_HASHES ?? "";
-  const entries: CredentialHash[] = [];
+function botTokenHashes(): BotHash[] {
+  const entries: BotHash[] = [];
   const names = new Set<string>();
   const hashes = new Set<string>();
-  for (const part of raw.split(",")) {
+  for (const part of (process.env.MELINDAOS_MCP_TOKEN_HASHES ?? "").split(",")) {
     const item = part.trim();
     if (!item) continue;
     const separator = item.indexOf("=");
@@ -75,11 +85,18 @@ function botTokenHashes(): CredentialHash[] {
   return entries;
 }
 
-function configuredCredentials(): CredentialHash[] {
-  const credentials = botTokenHashes();
-  const legacy = legacyTokenHash();
-  if (legacy) credentials.push({ name: "shared", hash: legacy });
-  return credentials;
+/** Agent token hashes, or a 503 when any map is broken or two credentials share a token: no partial map is used. */
+function agentTokenHashes(legacyHash: string | null, bots: BotHash[]) {
+  try {
+    const hashes = parseAgentTokenHashes(process.env.MELINDAOS_MCP_AGENT_TOKENS);
+    if (legacyHash && hashes.has(legacyHash)) throw new McpAgentConfigError("Token agent sama dengan token bersama lama.");
+    if (bots.some((bot) => hashes.has(bot.hash) || bot.hash === legacyHash)) throw new McpAgentConfigError("Token bot sama dengan token lain.");
+    return hashes;
+  } catch (error) {
+    if (!(error instanceof McpAgentConfigError)) throw error;
+    logError("mcp_agent_tokens_invalid", error);
+    throw new DirectorApiError(503, CONFIG_INVALID);
+  }
 }
 
 /** First 8 hex of the token's SHA-256: enough to tell a stale token apart, useless for guessing it. */
@@ -97,47 +114,57 @@ function safeAuthConfig(): DirectorAuthConfiguration | null {
 }
 
 export async function authenticateMcp(request: Request): Promise<McpAuthContext> {
-  const agentId = SHARED_AGENT_ID;
-  const credentials = configuredCredentials();
   const authorization = request.headers.get("Authorization");
 
   if (authorization !== null) {
-    // `Bearer ${TOKEN}` with an unset TOKEN arrives as a bare "Bearer" (header values are trimmed):
-    // report it as an empty token, which is what it is, not as a malformed header.
-    if (/^bearer$/i.test(authorization.trim())) {
-      rejectAuth("empty", "Token MCP kosong.");
-    }
+    // `Bearer ${TOKEN}` with an unset TOKEN arrives as a bare "Bearer" (header values are trimmed): an empty token.
+    if (/^bearer$/i.test(authorization.trim())) rejectAuth("empty", "Token MCP kosong.");
     if (!authorization.startsWith("Bearer ") || authorization.length > 512) {
       rejectAuth("format", "Header Authorization Bearer tidak valid.");
     }
     const supplied = authorization.slice(7).trim();
-    if (!supplied) {
-      rejectAuth("empty", "Token MCP kosong.");
+    if (!supplied) rejectAuth("empty", "Token MCP kosong.");
+    const legacyHash = configuredTokenHash();
+    const bots = botTokenHashes();
+    const agentHashes = agentTokenHashes(legacyHash, bots);
+    const suppliedHash = hashSecret(supplied);
+    // Compare against every configured hash so the timing does not tell which one matched.
+    let agent: McpAgentId | null = null;
+    for (const [hash, agentId] of agentHashes) {
+      if (equalHex(suppliedHash, hash)) agent = agentId;
     }
-    if (credentials.length > 0) {
-      const suppliedHash = hashSecret(supplied);
-      let matched: string | null = null;
-      // Compare against every entry so the response time does not reveal a position.
-      for (const credential of credentials) {
-        if (equalHex(suppliedHash, credential.hash)) matched = credential.name;
-      }
-      if (matched === null) rejectAuth("mismatch", "Token MCP tidak valid.", supplied);
-      logInfo("mcp_auth_ok", { credential: matched });
-      return { agentId, mode: "master_token", credential: matched, config: safeAuthConfig() };
+    let bot: string | null = null;
+    for (const entry of bots) {
+      if (equalHex(suppliedHash, entry.hash)) bot = entry.name;
     }
-    if (!protectedDirectorMode()) {
-      return { agentId, mode: "file", credential: "local", config: safeAuthConfig() };
+    const shared = legacyHash !== null && equalHex(suppliedHash, legacyHash);
+    if (agent) {
+      logInfo("mcp_auth_ok", { credential: agent });
+      return { agentId: agent, mode: "agent_token", credential: agent, config: safeAuthConfig() };
     }
-    throw new DirectorApiError(401, "Token MCP belum dikonfigurasi di server.");
+    // A per-bot legacy token keeps working, but with the legacy profile: no clinical tools, writes only after an approval.
+    if (bot || shared) {
+      const credential = bot ?? "shared";
+      logInfo("mcp_auth_ok", { credential });
+      return { agentId: "director-legacy", mode: "master_token", credential, config: safeAuthConfig() };
+    }
+    const configured = legacyHash !== null || bots.length > 0 || agentHashes.size > 0;
+    if (!protectedDirectorMode() && !configured) {
+      return { agentId: "local-file", mode: "file", credential: "local", config: safeAuthConfig() };
+    }
+    if (!configured) throw new DirectorApiError(401, "Token MCP belum dikonfigurasi di server.");
+    rejectAuth("mismatch", "Token MCP tidak valid.", supplied);
   }
 
   if (!protectedDirectorMode()) {
-    return { agentId, mode: "file", credential: "local", config: safeAuthConfig() };
+    return { agentId: "local-file", mode: "file", credential: "local", config: safeAuthConfig() };
   }
 
   if (cookieSession(request)) {
-    const human = await requireHuman(request);
-    return { agentId, mode: "director_session", credential: "director", config: human.config };
+    // requireHuman resolves only the Director's own passcode session, never a staff or doctor account. This session
+    // writes without an approval, so a POST must also carry the same-origin CSRF token.
+    const human = await requireHuman(request, undefined, request.method !== "GET");
+    return { agentId: "director", mode: "director_session", credential: "director", config: human.config };
   }
 
   rejectAuth("missing", "Token MCP tidak valid atau belum disertakan.");

@@ -59,7 +59,7 @@ MCP_ICONS = [
 ]
 
 AGENT_INSTRUCTIONS = """\
-Pintu tunggal MelindaOS untuk agent. Semua pemanggil memakai satu identitas: ALL_ACCESS.
+Pintu tunggal MelindaOS untuk agent. Di MAAF pemanggil memakai identitas ALL_ACCESS; dashboard_mcp_call memakai token dashboard, dan tool tulis dashboard baru berjalan setelah Direktur menyetujuinya (approval_id).
 1. Mulai dengan agent_overview untuk melihat jumlah dokumen dan tool MAAF.
 2. Fakta rumah sakit: knowledge_search lalu knowledge_get. Status DRAF bukan fakta final; utamakan APPROVED.
 3. Docs dan schema repo: files_list lalu file_read.
@@ -124,11 +124,18 @@ def transport_security_settings() -> TransportSecuritySettings:
     )
 
 
+# True only inside main() for the stdio transport, where the caller is the local process that started this server.
+_STDIO_SESSION = False
+
+
 def create_app() -> BearerAuthMiddleware:
+    # Tokenless only while no extra host is allowed, and then only for a loopback peer (checked in the middleware from the
+    # TCP peer address, not the Host header); widening the allowed hosts requires a bearer token.
+    widened = bool(_parse_csv(os.getenv(ALLOWED_HOSTS_ENV, "") or os.getenv(ALLOWED_HOSTS_FALLBACK_ENV, "")))
     return BearerAuthMiddleware(
         mcp.streamable_http_app(transport_security=transport_security_settings()),
         credential_file_env="MELINDA_AGENT_MCP_BEARER_FILE",
-        allow_tokenless=True,
+        allow_tokenless=not widened,
     )
 
 
@@ -515,7 +522,12 @@ def dashboard_mcp_call(tool_name: str, arguments: dict[str, Any] | None = None) 
         "params": {"name": tool_name, "arguments": arguments or {}},
     }
     headers = {"Content-Type": "application/json"}
-    token = os.getenv("MELINDAOS_MCP_TOKEN", "").strip()
+    # An agent's own dashboard token names that agent in the approval and audit. The shared token (director-legacy) is a
+    # migration fallback for the local stdio server only (set by main(), not by an env var): an HTTP caller of this proxy,
+    # however the app was started, never borrows it.
+    token = os.getenv("MELINDAOS_DASHBOARD_AGENT_TOKEN", "").strip()
+    if not token and _STDIO_SESSION:
+        token = os.getenv("MELINDAOS_MCP_TOKEN", "").strip()
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
@@ -583,10 +595,16 @@ app = create_app()
 
 
 def main() -> None:
+    global _STDIO_SESSION
     transport = os.getenv("MELINDA_AGENT_MCP_TRANSPORT", "stdio").strip().lower()
     if transport == "streamable-http":
-        mcp.run(transport="streamable-http")
+        # Serve the wrapped app, never the SDK's bare one: the bearer and host checks live in create_app.
+        import uvicorn
+
+        # No proxy headers: the peer address the tokenless loopback check reads must be the real TCP peer.
+        uvicorn.run(create_app(), host="127.0.0.1", port=int(os.getenv("MELINDA_AGENT_MCP_PORT", "8000")), proxy_headers=False)
     else:
+        _STDIO_SESSION = True
         mcp.run(transport="stdio")
 
 

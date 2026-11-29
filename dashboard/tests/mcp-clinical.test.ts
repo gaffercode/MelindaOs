@@ -13,9 +13,14 @@ const handoverRow = {
 
 function context(opts: { rows?: unknown[]; auditFails?: boolean } = {}) {
   const calls: { command: string; args: Record<string, unknown> }[] = [];
+  const audits: Record<string, unknown>[] = [];
   const config = {
     store: {
       call: async (command: string, args: Record<string, unknown>) => {
+        if (command === "audit_write") {
+          audits.push(args);
+          return { audit: { id: audits.length } };
+        }
         calls.push({ command, args });
         if (command === "list") return { entries: opts.rows ?? [] };
         if (command === "audit_read") {
@@ -26,8 +31,8 @@ function context(opts: { rows?: unknown[]; auditFails?: boolean } = {}) {
       },
     },
   } as unknown as DirectorAuthConfiguration;
-  const ctx: McpAuthContext = { agentId: "ALL_ACCESS", mode: "master_token", credential: "katt", config };
-  return { ctx, calls };
+  const ctx: McpAuthContext = { agentId: "director", mode: "director_session", config };
+  return { ctx, calls, audits };
 }
 
 describe("clinical MCP read tools", () => {
@@ -40,7 +45,7 @@ describe("clinical MCP read tools", () => {
     }
   });
 
-  it("answers with Indonesian keys and writes one audit row naming the caller mode, credential and the row count", async () => {
+  it("answers with Indonesian keys and writes one audit row naming the caller agent, mode and the row count", async () => {
     const { ctx, calls } = context({ rows: [handoverRow] });
     const result = (await executeMcpTool("baca_handover", { date: "2026-11-22" }, ctx, NOW)) as { status: string; jumlah: number; entri: Record<string, unknown>[] };
     expect(result.status).toBe("ok");
@@ -48,7 +53,7 @@ describe("clinical MCP read tools", () => {
     expect(result.entri[0]).toMatchObject({ tanggal: "2026-11-22", shift: "malam", pasien: "Ny. Pasien QA", no_rm: "123456", rekomendasi: "Pantau suhu", diserahkan_oleh: "Ns. A" });
     expect(calls.map((call) => call.command)).toEqual(["list", "audit_read"]);
     expect(calls[0].args).toMatchObject({ kind: "handover", from: "2026-11-22", to: "2026-11-22", status: "aktif" });
-    expect(calls[1].args).toEqual({ kind: "handover", reader: "master_token:katt", count: 1, detail: { from: "2026-11-22", to: "2026-11-22", limit: 50, ids: [handoverRow.id] } });
+    expect(calls[1].args).toEqual({ kind: "handover", reader: "director:director_session:director", count: 1, detail: { from: "2026-11-22", to: "2026-11-22", limit: 50, ids: [handoverRow.id] } });
     expect(result).toMatchObject({ mungkin_terpotong: false });
   });
 
@@ -65,8 +70,20 @@ describe("clinical MCP read tools", () => {
   });
 
   it("answers 'tidak_tersedia' without a database", async () => {
-    const result = await executeMcpTool("baca_insiden", {}, { agentId: "ALL_ACCESS", mode: "file", credential: "local", config: null }, NOW);
+    const result = await executeMcpTool("baca_insiden", {}, { agentId: "local-file", mode: "file", config: null }, NOW);
     expect(result).toMatchObject({ status: "tidak_tersedia" });
+  });
+
+  it.each(["director-legacy", "katt", "atlasdot", "claude-duet", "grok-ops"] as const)("refuses %s before reading anything", async (agentId) => {
+    const { ctx, calls, audits } = context({ rows: [handoverRow] });
+    const mode = agentId === "director-legacy" ? "master_token" : "agent_token";
+    for (const tool of ["baca_handover", "baca_roster", "baca_insiden"]) {
+      await expect(executeMcpTool(tool, {}, { ...ctx, agentId, mode }, NOW)).rejects.toThrow(/Akses ditolak/);
+    }
+    expect(calls).toHaveLength(0);
+    // Each refusal leaves an audit row that names the agent and holds no argument.
+    expect(audits).toHaveLength(3);
+    expect(audits[0]).toMatchObject({ agentId, authMode: mode, domain: "rsia-melinda", tool: "baca_handover", authorization: "denied", execution: "not_run" });
   });
 
   it.each([

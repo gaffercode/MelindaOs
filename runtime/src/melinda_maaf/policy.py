@@ -18,14 +18,12 @@ def authorize(
 ) -> Decision:
     """Evaluate a requested action against the Melinda autonomy model.
 
-    This is deliberately conservative unless `all_access=True`: L4 always requires
-    designated human authority, and L5 clinical authority is human-only. Tool access
-    requires an explicit actor grant before risk is evaluated.
+    Deliberately conservative: L3 needs an explicit pre-approval, L4 always requires
+    designated human authority, and L5 clinical authority is human-only. `all_access`
+    only stands in for the actor grant; it never skips a risk gate.
     """
     if not isinstance(allowed_roles, frozenset) or (actor_role not in allowed_roles and not (all_access and actor_role == "ALL_ACCESS")):
         return Decision("deny", True, "Actor is not explicitly approved for this tool")
-    if all_access:
-        return Decision("allow", False, "All-access mode is enabled for this agent")
     if risk_class in {"L0", "L1", "L2"}:
         return Decision("allow", False, f"{risk_class} is autonomous within policy boundaries")
     if risk_class == "L3":

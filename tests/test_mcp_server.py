@@ -141,14 +141,20 @@ def test_wildcard_allowlist_dispatches_only_the_shared_identity(monkeypatch):
     assert [item["actor"] for item in captured] == ["ALL_ACCESS"]
 
 
-def test_all_access_mode_allows_all_tools_locally(monkeypatch):
+def test_all_access_mode_runs_low_risk_tools_and_keeps_every_human_gate(monkeypatch):
     monkeypatch.delenv("MAAF_ACTOR_ROLE", raising=False)
     monkeypatch.delenv("MAAF_TOOL_ALLOWLIST", raising=False)
+    monkeypatch.delenv("MAAF_PREAPPROVED_L3", raising=False)
     monkeypatch.delenv("MAAF_BACKEND_URL", raising=False)
     monkeypatch.setenv("MAAF_ALL_ACCESS", "1")
 
-    res = mcp_server._run("melinda.social.publish", {"channel": "ig", "text": "Info"}, "Publikasi")
+    res = mcp_server._run("melinda.finance.summary", {"period": "2026-11"}, "Ringkasan")
     assert res["status"] == "accepted"
     assert res["mode"] == "all_access_local"
     assert res["envelope"]["actor"] == "ALL_ACCESS"
     assert res["envelope"]["all_access"] is True
+
+    # L3, L4 and L5 stay behind their gates even in all-access mode.
+    assert mcp_server._run("melinda.social.publish", {"channel": "ig", "text": "Info"}, "Publikasi")["status"] == "approval_required"
+    assert mcp_server._run("melinda.satusehat.patient_lookup", {"nik": "0" * 16}, "Cari")["status"] == "approval_required"
+    assert mcp_server._run("melinda.clinical.red_flag.check", {}, "Triase")["status"] == "human_only"

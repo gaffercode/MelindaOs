@@ -236,7 +236,7 @@ flowchart LR
 flowchart LR
   REQ(["tool call<br/>as ALL_ACCESS"]) --> G1["1 known actor"] --> G2["2 allow-list"] --> G3{{"3 grant in<br/>tool-contracts.yaml"}}
   G3 -->|"ALL_ACCESS only × 13"| G4["4 risk class<br/>L0–L5"] --> G5{{"5 policy"}}
-  G5 -->|"all-access: allow all, L4/L5 included"| G6["6 dispatch"]
+  G5 -->|"L0–L2 allow · L3 pre-approval · L4 approval_required · L5 human_only"| G6["6 dispatch"]
   G6 -.-> NB["backend: none<br/>configuration_required"]
 
   classDef ok fill:#161B22,stroke:#57606A,stroke-width:1px,color:#E6EDF3;
@@ -250,11 +250,11 @@ flowchart LR
 
 | MCP server | Code | Transport | Tools |
 |---|---|---|---|
-| Dashboard MCP | `dashboard/app/api/mcp/` | HTTP at `/api/mcp`, bearer token in protected mode | 17 on live dashboard data, 6 of them write |
+| Dashboard MCP | `dashboard/app/api/mcp/` | HTTP at `/api/mcp`, one bearer token per agent in protected mode | 20 on live dashboard data, 6 of them write (token writes need a Director approval) |
 | Agent MCP | `runtime/src/melinda_agent_mcp/` | stdio (Claude Code via `.mcp.json`) or Streamable HTTP | 9: knowledge, repo files, bridges to the dashboard MCP and MAAF |
 | MAAF MCP | `runtime/src/melinda_maaf/mcp_server.py` | Streamable HTTP at `/mcp` | 13 hospital tools behind the gates above |
 
-<sub>Every MCP caller runs as one shared identity, <code>ALL_ACCESS</code>, the only actor MAAF recognizes; the agent roster was removed on 2026-11-20. No backend is configured, so nothing reaches a hospital system. All-access mode skips the L4 and L5 human gates. The REST agent gateway and the bot webhook stay removed (2026-11-12). Setup: <a href="./docs/guides/mcp-install-prompt.md">MCP install prompts</a>.</sub>
+<sub>MAAF still knows one actor, <code>ALL_ACCESS</code>; since 2026-11-28 all-access mode no longer skips the L3–L5 gates. No backend is configured, so nothing reaches a hospital system. The dashboard MCP names each agent by its own token (<code>katt</code>, <code>atlasdot</code>, <code>claude-duet</code>, <code>grok-ops</code>; the old shared token is <code>director-legacy</code>), denies by default, keeps clinical tools for the Director session, and runs token writes only after a Director approval: <a href="./docs/security/PERMISSION_MATRIX.md">permission matrix</a>. This is the code on branch <code>feat/melindaos-mcp-scoped-auth</code>; production still runs the shared <code>ALL_ACCESS</code> token until it is deployed. The REST agent gateway and the bot webhook stay removed (2026-11-12). Setup: <a href="./docs/guides/mcp-install-prompt.md">MCP install prompts</a>.</sub>
 
 ## 10 · Authority
 
