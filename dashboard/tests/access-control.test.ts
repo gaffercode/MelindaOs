@@ -16,6 +16,7 @@ const MATRIX: Record<string, readonly [boolean, boolean, boolean, boolean, boole
   "starkes.use": [true, true, false, false, false, true, false],
   "crm.view": [true, true, false, false, false, false, true],
   "news.view": [true, true, false, false, false, false, true],
+  "news.publish": [true, true, false, false, true, false, true],
   "knowledge.ask": [true, true, true, true, true, true, true],
   "studio.use": [true, false, false, false, false, false, false],
   "instructions.send": [true, false, false, false, false, false, false],
@@ -53,6 +54,18 @@ describe("route lookup", () => {
   it("lets only the Director and HR staff save the HR directory", () => {
     expect(permissionFor("/api/hrd/directory", "PUT")).toBe("hrd.edit");
     expect(permissionFor("/api/hrd/directory", "GET")).toBe("director.only");
+  });
+
+  it("opens the public news editor page to news.publish only", () => {
+    expect(permissionFor("/berita-publik")).toBe("news.publish");
+    expect(allowedPages({ role: "STAFF_HR", mustChange: false })).toContain("/berita-publik");
+    expect(allowedPages({ role: "STAFF_SUPPORT", mustChange: false })).toContain("/berita-publik");
+    expect(allowedPages({ role: "STAFF_OPS", mustChange: false })).not.toContain("/berita-publik");
+  });
+
+  it("puts every method of the public news routes behind news.publish", () => {
+    for (const method of ["GET", "POST"]) expect(permissionFor("/api/director/public-news", method)).toBe("news.publish");
+    for (const method of ["PUT", "POST"]) expect(permissionFor("/api/director/public-news/00000000-0000-4000-8000-0000000000a1", method)).toBe("news.publish");
   });
 
   it("matches catch-all segments and defaults to Director only", () => {
@@ -307,6 +320,14 @@ describe("permission matrix snapshots", () => {
           "permission": "executive.view",
         },
         {
+          "pattern": "/api/director/public-news",
+          "permission": "news.publish",
+        },
+        {
+          "pattern": "/api/director/public-news/[id]",
+          "permission": "news.publish",
+        },
+        {
           "methods": [
             "POST",
           ],
@@ -375,6 +396,10 @@ describe("permission matrix snapshots", () => {
         {
           "pattern": "/berita",
           "permission": "news.view",
+        },
+        {
+          "pattern": "/berita-publik",
+          "permission": "news.publish",
         },
         {
           "pattern": "/ruang-kerja",

@@ -47,17 +47,18 @@ All tables live in the private schema `melinda_private`. The server reaches them
 | Director marks | `director_marks` | `melinda_director_marks` | `202611110005` |
 | Accounts and access | `access_users`, `access_sessions`, `access_audit` | `melinda_access` | `202611120001` |
 | Director answers | `director_answers` | `melinda_director_answers` | `202611120002` |
+| Public news for the hospital website (status `draf`, `terbit`, `ditarik`; no API delete; an append-only event log of every write with its text; an operator-only erase for a privacy incident that blanks that text and retires the slug by hash; the website keeps its copy of the page until the first request at least 5 minutes later, so after an erase request `/berita` and the item URL twice, or redeploy the site) | `public_news`, `public_news_events`, `public_news_retired_slugs` | `melinda_public_news`; `erase_public_news` (SQL Editor only) | `202611300001` |
 
 Each table is listed under the migration that creates it. The functions come from the store class. A row groups them by feature. It does not list every column; read the migration for the details.
 
 ### Migrations
 
-- 33 files in `dashboard/supabase/migrations/`, named `YYYYMMDDNNNN_<topic>.sql`.
+- 40 files in `dashboard/supabase/migrations/`, named `YYYYMMDDNNNN_<topic>.sql`.
 - `dashboard/lib/migration-names.ts` lists them. `dashboard/tests/migration-names.test.ts` keeps that list equal to the folder.
 - They are applied by hand in the Supabase SQL Editor. Nothing in the repository applies them to production.
 - Every migration after `202611100003` starts, inside its transaction, with `select melinda_private.record_migration('<version>', '<file name>');`. The ledger records it, and a second paste fails.
 - The home page status card compares the ledger with `MIGRATION_NAMES` and names the migrations not yet applied (`dashboard/lib/ops-alerts.ts`).
-- SQL acceptance tests are in `dashboard/supabase/tests/`, 17 files. CI applies every migration to an empty PostgreSQL 16 and runs them (`dashboard/scripts/db-test.sh`).
+- SQL acceptance tests are in `dashboard/supabase/tests/`, 23 files. CI applies every migration to an empty PostgreSQL 16 and runs them (`dashboard/scripts/db-test.sh`).
 
 ### Storage
 

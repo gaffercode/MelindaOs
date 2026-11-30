@@ -85,6 +85,7 @@ export const config = {
     "/starkes",
     "/crm",
     "/berita",
+    "/berita-publik",
     "/ruang-kerja",
     "/ganti-password",
     "/studio",

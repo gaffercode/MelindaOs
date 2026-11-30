@@ -43,9 +43,9 @@ describe("role-aware navigation", () => {
     expect(screen.queryByText("Review laporan")).toBeNull();
   });
 
-  it("lists only the HR page and the workspace for HR staff", () => {
+  it("lists only the HR page, the website news editor and the workspace for HR staff", () => {
     shell("STAFF_HR");
-    expect(sidebarHrefs().sort()).toEqual(["/hrd", "/ruang-kerja"]);
+    expect(sidebarHrefs().sort()).toEqual(["/berita-publik", "/hrd", "/ruang-kerja"]);
     expect(screen.queryByText("Direktur")).toBeNull();
   });
 

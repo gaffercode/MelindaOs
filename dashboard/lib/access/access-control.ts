@@ -5,7 +5,7 @@
 export type Role = "DIRECTOR" | "VICE_DIRECTOR" | "DOCTOR" | "STAFF_FINANCE" | "STAFF_HR" | "STAFF_OPS" | "STAFF_SUPPORT";
 export const ACCOUNT_ROLES: readonly Exclude<Role, "DIRECTOR">[] = ["VICE_DIRECTOR", "DOCTOR", "STAFF_FINANCE", "STAFF_HR", "STAFF_OPS", "STAFF_SUPPORT"];
 
-export type Permission = "executive.view" | "credentials.view" | "pharmacy.decide" | "casemix.view" | "hrd.view" | "hrd.edit" | "pharmacy.view" | "pharmacy.upload" | "starkes.use" | "crm.view" | "news.view" | "knowledge.ask" | "account.self" | "studio.use" | "instructions.send" | "melinda.chat" | "clinical.use" | "users.manage" | "director.only";
+export type Permission = "executive.view" | "credentials.view" | "pharmacy.decide" | "casemix.view" | "hrd.view" | "hrd.edit" | "pharmacy.view" | "pharmacy.upload" | "starkes.use" | "crm.view" | "news.view" | "news.publish" | "knowledge.ask" | "account.self" | "studio.use" | "instructions.send" | "melinda.chat" | "clinical.use" | "users.manage" | "director.only";
 
 export type Principal = { kind: "director" | "account"; role: Role; id: string; displayName: string; csrfSecret: string; mustChange: boolean };
 
@@ -16,7 +16,7 @@ export function publicPrincipal(principal: Principal | null): PublicPrincipal | 
 }
 
 const EVERYONE: readonly Permission[] = ["knowledge.ask", "account.self"];
-const VICE: readonly Permission[] = ["executive.view", "credentials.view", "pharmacy.decide", "casemix.view", "hrd.view", "pharmacy.view", "pharmacy.upload", "starkes.use", "crm.view", "news.view", ...EVERYONE];
+const VICE: readonly Permission[] = ["executive.view", "credentials.view", "pharmacy.decide", "casemix.view", "hrd.view", "pharmacy.view", "pharmacy.upload", "starkes.use", "crm.view", "news.view", "news.publish", ...EVERYONE];
 
 /** Spec section 3. `DIRECTOR` holds every permission, including `director.only`; every account holds `account.self`. */
 export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
@@ -24,9 +24,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   VICE_DIRECTOR: VICE,
   DOCTOR: ["clinical.use", ...EVERYONE],
   STAFF_FINANCE: ["casemix.view", ...EVERYONE],
-  STAFF_HR: ["hrd.view", "hrd.edit", ...EVERYONE],
+  STAFF_HR: ["hrd.view", "hrd.edit", "news.publish", ...EVERYONE],
   STAFF_OPS: ["pharmacy.view", "pharmacy.upload", "starkes.use", ...EVERYONE],
-  STAFF_SUPPORT: ["crm.view", "news.view", ...EVERYONE],
+  STAFF_SUPPORT: ["crm.view", "news.view", "news.publish", ...EVERYONE],
 };
 
 export const ROLE_LABELS: Readonly<Record<Role, string>> = {
@@ -55,6 +55,7 @@ export const PAGE_PERMISSIONS: readonly RouteRule[] = [
   ...page("starkes.use", "/starkes"),
   ...page("crm.view", "/crm"),
   ...page("news.view", "/berita"),
+  ...page("news.publish", "/berita-publik"),
   ...page("knowledge.ask", "/ruang-kerja"),
   ...page("account.self", "/ganti-password"),
   ...page("studio.use", "/studio"),
@@ -113,6 +114,8 @@ export const API_PERMISSIONS: readonly RouteRule[] = [
   { pattern: `${D}/klinis`, permission: "clinical.use" },
   { pattern: `${D}/klinis/[id]`, permission: "clinical.use" },
   { pattern: `${D}/referrals/[id]`, methods: ["POST"], permission: "executive.view" },
+  { pattern: `${D}/public-news`, permission: "news.publish" },
+  { pattern: `${D}/public-news/[id]`, permission: "news.publish" },
   { pattern: `${D}/satusehat/sync`, methods: ["POST"], permission: "executive.view" },
 ];
 
@@ -120,7 +123,7 @@ export const API_PERMISSIONS: readonly RouteRule[] = [
  * `METHOD /path` handlers open to a caller with no session by design. Each keeps its own
  * check (same-origin, rate limit, capability token); adding one here is a security decision.
  */
-export const PUBLIC_API_ROUTES: readonly string[] = ["POST /api/rujukan"];
+export const PUBLIC_API_ROUTES: readonly string[] = ["POST /api/rujukan", "GET /api/public/news"];
 
 /** `METHOD /pattern` handlers that a bot or capability token calls, never a signed-in person. They keep their own checks. */
 export const BOT_API_ROUTES: readonly string[] = [

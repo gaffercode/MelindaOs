@@ -32,7 +32,7 @@
 flowchart TB
   DIR(("DIRECTOR<br/>+ staff accounts"))
   subgraph EDGE["VERCEL · NEXT.JS 16"]
-    PROXY["proxy.ts<br/>session gate"] --> APP["22 pages · 56 API routes"]
+    PROXY["proxy.ts<br/>session gate"] --> APP["27 pages · 74 API routes"]
     APP --> LIB["dashboard/lib<br/>all logic"]
   end
   subgraph CORE["KNOWLEDGE CORE · git"]
@@ -40,7 +40,7 @@ flowchart TB
     CHK -->|APPROVED only| IDX["build-time index"]
   end
   subgraph STORE["SUPABASE"]
-    PG[("Postgres<br/>33 migrations")]
+    PG[("Postgres<br/>40 migrations")]
     OBJ[("Storage")]
   end
   subgraph BIZNET["BIZNET GIO · 06:00 / 18:00"]
@@ -207,11 +207,11 @@ sequenceDiagram
 flowchart LR
   DIR["DIRECTOR"] --> DO["studio · instructions · Melinda chat<br/>users.manage · director.only"]
   DIR --> VP
-  VD["VICE_DIRECTOR"] --> VP["executive · credentials · pharmacy decide<br/>casemix · hrd · pharmacy · starkes · crm · news"]
+  VD["VICE_DIRECTOR"] --> VP["executive · credentials · pharmacy decide<br/>casemix · hrd · pharmacy · starkes · crm · news · website news"]
   SF["STAFF_FINANCE"] --> P1["casemix"]
-  SH["STAFF_HR"] --> P2["hrd"]
+  SH["STAFF_HR"] --> P2["hrd · website news"]
   SO["STAFF_OPS"] --> P3["pharmacy view + upload · starkes"]
-  SS["STAFF_SUPPORT"] --> P4["crm · news"]
+  SS["STAFF_SUPPORT"] --> P4["crm · news · website news"]
   VP & P1 & P2 & P3 & P4 --> ALL["EVERYONE<br/>knowledge.ask · account.self"]
   NL["route not in matrix"] --> DO
 
