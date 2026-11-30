@@ -53,6 +53,7 @@ export class SupabaseDirectorStore {
       | "melinda_access"
       | "melinda_schema_status"
       | "melinda_referrals"
+      | "melinda_public_news"
       | "melinda_clinical"
       | "melinda_actions"
       | "melinda_schedule_overrides"

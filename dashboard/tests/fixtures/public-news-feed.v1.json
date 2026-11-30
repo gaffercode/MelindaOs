@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-30T04:00:00Z",
+  "items": [
+    {
+      "slug": "dokter-contoh-bergabung",
+      "category": "sdm",
+      "title": "Dokter contoh bergabung di poli contoh",
+      "summary": "Rumah sakit contoh menyambut dokter contoh yang mulai melayani pasien di poli contoh pekan ini.",
+      "highlights": ["Praktik contoh setiap hari kerja.", "Pendaftaran contoh melalui WhatsApp."],
+      "paragraphs": [
+        "Paragraf contoh pertama untuk pengujian kontrak berita publik.",
+        "Paragraf contoh kedua untuk pengujian kontrak berita publik."
+      ],
+      "image": null,
+      "publishedAt": "2026-11-30T03:00:00Z"
+    },
+    {
+      "slug": "kelas-ibu-hamil-contoh",
+      "category": "kesehatan",
+      "title": "Kelas ibu hamil contoh dibuka bulan ini",
+      "summary": "Kelas contoh untuk ibu hamil membahas persiapan persalinan dan menyusui bersama bidan contoh.",
+      "highlights": [],
+      "paragraphs": ["Paragraf contoh tunggal untuk pengujian kontrak berita publik."],
+      "image": { "url": "https://contoh.example/kelas-ibu-hamil.webp", "alt": "Ilustrasi contoh kelas ibu hamil" },
+      "publishedAt": "2026-11-28T18:30:00Z"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, Award, BookOpenCheck, Building2, Calculator, ClipboardCheck, Database, FileText, Gauge, Handshake, HeartPulse, Inbox, ListChecks, MessageCircle, Network, Newspaper, Package, ShieldCheck, UserCog, Users, Briefcase, X } from "lucide-react";
+import { Activity, Award, BookOpenCheck, Building2, Calculator, ClipboardCheck, Database, FileText, Gauge, Globe, Handshake, HeartPulse, Inbox, ListChecks, MessageCircle, Network, Newspaper, Package, ShieldCheck, UserCog, Users, Briefcase, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { motion } from "motion/react";
 import Image from "next/image";
@@ -22,7 +22,7 @@ export function classNames(...values: Array<string | false | null | undefined>):
   return values.filter(Boolean).join(" ");
 }
 
-export type DirectorSection = "melinda" | "melinda-agent" | "arahan" | "rujukan-masuk" | "klinis" | "satu-sehat" | "berita" | "studio" | "isian-dokumen" | "starkes" | "casemix" | "kredensial" | "order-obat" | "formularium" | "hrd" | "crm" | "ruang-kerja" | "pengguna" | "ganti-password";
+export type DirectorSection = "melinda" | "melinda-agent" | "arahan" | "rujukan-masuk" | "klinis" | "satu-sehat" | "berita" | "berita-publik" | "studio" | "isian-dokumen" | "starkes" | "casemix" | "kredensial" | "order-obat" | "formularium" | "hrd" | "crm" | "ruang-kerja" | "pengguna" | "ganti-password";
 
 const icon = (Icon: typeof Gauge) => <Icon className="size-4" aria-hidden="true" />;
 const reportItems: Array<{ section: DirectorSection; item: HookSidebarItem }> = [
@@ -33,6 +33,7 @@ const reportItems: Array<{ section: DirectorSection; item: HookSidebarItem }> = 
   { section: "klinis", item: { label: "Data klinis", href: "/klinis", icon: icon(HeartPulse) } },
   { section: "satu-sehat", item: { label: "Satu Sehat", href: "/satu-sehat", icon: icon(Activity) } },
   { section: "berita", item: { label: "Warta & Regulasi", href: "/berita", icon: icon(Newspaper) } },
+  { section: "berita-publik", item: { label: "Berita website", href: "/berita-publik", icon: icon(Globe) } },
   { section: "studio", item: { label: "Studio Dokumen", href: "/studio", icon: icon(FileText) } },
   { section: "isian-dokumen", item: { label: "Isian dokumen", href: "/isian-dokumen", icon: icon(ListChecks) } },
   { section: "starkes", item: { label: "STARKES Command", href: "/starkes", icon: icon(Award) } },

@@ -29,6 +29,7 @@ const DIRECTOR_SKELETON_PATHS: Record<string, DirectorSection> = {
   "/klinis": "klinis",
   "/satu-sehat": "satu-sehat",
   "/berita": "berita",
+  "/berita-publik": "berita-publik",
   "/studio": "studio",
   "/starkes": "starkes",
   "/casemix": "casemix",
