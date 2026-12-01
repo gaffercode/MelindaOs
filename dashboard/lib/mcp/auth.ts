@@ -8,11 +8,12 @@ import {
   type DirectorAuthConfiguration,
 } from "../director/director-auth";
 import { logError, logInfo } from "../log";
-import { McpAgentConfigError, parseAgentTokenHashes, type McpAgentId } from "./agents";
+import { collectAgentTokenHashes, McpAgentConfigError, OPS_BOT_IDS, type McpAgentId } from "./agents";
 
 /**
- * agent_token: an agent's own token (MELINDAOS_MCP_AGENT_TOKENS); master_token: a legacy credential, either the old shared
- * token or a per-bot token from MELINDAOS_MCP_TOKEN_HASHES, all of which run as `director-legacy`.
+ * agent_token: an agent's own token (MELINDAOS_MCP_AGENT_TOKENS, or an Ops bot's MELINDAOS_MCP_MEL_*_TOKEN_HASH).
+ * master_token: a legacy credential, either the old shared token or a per-bot token from MELINDAOS_MCP_TOKEN_HASHES,
+ * all of which run as `director-legacy`. An Ops bot id in that legacy map is rejected: those ids are not legacy profiles.
  */
 export type McpAuthMode = "file" | "master_token" | "agent_token" | "director_session";
 
@@ -38,8 +39,12 @@ export function isBotCredential(ctx: McpAuthContext): boolean {
   return ctx.mode === "master_token" && credentialOf(ctx) !== "shared";
 }
 
-/** Credential names the server assigns itself; a bot entry may not take them. */
-const RESERVED_CREDENTIALS = new Set(["shared", "director", "local"]);
+/**
+ * Credential names the server assigns itself, plus the ten Ops bot ids. Those ids authenticate only through their own
+ * agent token. A legacy `name=hash` entry for one of them would otherwise run as `director-legacy` (broad read, writes
+ * after approval), which is the access this split exists to remove.
+ */
+const RESERVED_CREDENTIALS = new Set<string>(["shared", "director", "local", ...OPS_BOT_IDS]);
 const CREDENTIAL_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const SHA256_HEX = /^[a-f0-9]{64}$/;
 const CONFIG_INVALID = "Konfigurasi kredensial agent MCP tidak valid.";
@@ -88,7 +93,7 @@ function botTokenHashes(): BotHash[] {
 /** Agent token hashes, or a 503 when any map is broken or two credentials share a token: no partial map is used. */
 function agentTokenHashes(legacyHash: string | null, bots: BotHash[]) {
   try {
-    const hashes = parseAgentTokenHashes(process.env.MELINDAOS_MCP_AGENT_TOKENS);
+    const hashes = collectAgentTokenHashes(process.env);
     if (legacyHash && hashes.has(legacyHash)) throw new McpAgentConfigError("Token agent sama dengan token bersama lama.");
     if (bots.some((bot) => hashes.has(bot.hash) || bot.hash === legacyHash)) throw new McpAgentConfigError("Token bot sama dengan token lain.");
     return hashes;

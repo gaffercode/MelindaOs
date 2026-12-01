@@ -26,7 +26,8 @@ import { buildEnrichedScheduleForRole, buildFallbackBoardSchedule, buildFallback
 import { readScheduleOverrides } from "../work-schedule/schedule-overrides";
 import { scheduleReadBack, submitVaultTaskFeedback, syncTodayAllPages } from "../work-schedule/sync-and-feedback";
 import { applyRule39, COMPLETED_VAULT_TASKS, formatFeedbackNote, resolveVaultTasks, stripExecutiveTag, VAULT_TASKS, type VaultTaskStatus } from "../work-schedule/task-vault";
-import { agentMayUse, agentProfile, canonicalTool, type McpToolName } from "./agents";
+import { agentMayUse, agentProfile, canonicalTool, knowledgePathAllowed, type McpToolName } from "./agents";
+import { projectMedifyForAgent } from "./medify-view";
 import { approvalPayloadHash, CONSEQUENTIAL_TOOLS, consumeApproval, completeApproval, recordAudit, requestApproval, startApproval, type AuditEntry } from "./gate";
 import { credentialOf, isBotCredential, type McpAuthContext } from "./auth";
 
@@ -476,9 +477,15 @@ const tokenCaller = (ctx: McpAuthContext) => ctx.mode === "agent_token" || ctx.m
 /** Knowledge a token may never list, search or read; only the Director session (and local file mode) sees it. */
 const TOKEN_HIDDEN_AUTHORITY = "L5_CLINICAL_ONLY";
 
-/** The documents this caller may see: a token never gets an L5_CLINICAL_ONLY document, not even its title. */
+/**
+ * The documents this caller may see. A token never gets an L5_CLINICAL_ONLY document, not even its title. An Ops bot
+ * with a folder allow-list also misses every other path, and a credential or HR folder even when the allow-list matches.
+ */
 function visibleDocuments(docs: KnowledgeDocument[], ctx: McpAuthContext): KnowledgeDocument[] {
-  return tokenCaller(ctx) ? docs.filter((doc) => doc.authorityLevel !== TOKEN_HIDDEN_AUTHORITY) : docs;
+  const open = tokenCaller(ctx) ? docs.filter((doc) => doc.authorityLevel !== TOKEN_HIDDEN_AUTHORITY) : docs;
+  const scope = agentProfile(ctx.agentId)?.knowledgePaths;
+  if (!scope) return open;
+  return open.filter((doc) => knowledgePathAllowed(doc.path, scope));
 }
 
 /**
@@ -856,7 +863,17 @@ async function runTool(name: string, args: Record<string, unknown>, ctx: McpAuth
   switch (name) {
     case "agent_overview": {
       const allowedTools = MCP_TOOLS.filter((t) => agentMayUse(ctx.agentId, t.name)).map((t) => t.name);
-      const caller = { status: "ok", accessLevel: agentProfile(ctx.agentId)?.label ?? null, iconUrl: MCP_LOGO_URL, mode: ctx.mode, callerAgent: ctx.agentId, allowedTools, toolCount: allowedTools.length };
+      const profile = agentProfile(ctx.agentId);
+      const caller = {
+        status: "ok",
+        accessLevel: profile?.label ?? null,
+        iconUrl: MCP_LOGO_URL,
+        mode: ctx.mode,
+        callerAgent: ctx.agentId,
+        allowedTools,
+        toolCount: allowedTools.length,
+        ...(profile?.medifySections ? { bagianMedify: profile.medifySections } : {}),
+      };
       try {
         const data = await getDashboardData();
         return { ...caller, documentCount: data.documentCount, validation: data.validation };
@@ -1261,8 +1278,20 @@ async function runTool(name: string, args: Record<string, unknown>, ctx: McpAuth
       const date = resolveDate(args.date, now);
       const result = await readMedifySnapshot(date, now);
       if (!result.snapshot) return { status: result.status, pesan: result.message };
+      const sections = agentProfile(ctx.agentId)?.medifySections;
+      if (sections) {
+        const view = projectMedifyForAgent(result.snapshot, sections, result.receivedAt, now);
+        // The publisher already scans the snapshot. Scan again after the cut, so a section this bot may see cannot leave with a patient identifier.
+        assertNoPhi(view);
+        return {
+          status: result.status,
+          receivedAt: result.receivedAt,
+          ...(result.status === "previous" ? { tanggal_sumber: result.sourceDate } : {}),
+          ...view,
+        };
+      }
       const { bed, outpatient, igd, inpatient, patients } = result.snapshot;
-      return {
+      const legacy = {
         status: result.status,
         receivedAt: result.receivedAt,
         bed: bed?.wards.map((w) => ({ ruang: w.ward, kelas: w.kelas, terisi: w.occupied, kapasitas: w.capacity })) ?? null,
@@ -1273,6 +1302,8 @@ async function runTool(name: string, args: Record<string, unknown>, ctx: McpAuth
         rawat_inap_bulan_ini: inpatient?.monthly.at(-1) ?? null,
         pasien_terdaftar: patients?.total ?? null,
       };
+      assertNoPhi(legacy);
+      return legacy;
     }
 
     case "baca_handover":

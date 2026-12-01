@@ -63,7 +63,10 @@ Context:
     MELINDAOS_MCP_TOKEN_HASH). Without a token only a Director login cookie is accepted.
   * Local file mode (MELINDAOS_DIRECTOR_STORE unset): no token needed.
   * The token decides the agent: an agent token from MELINDAOS_MCP_AGENT_TOKENS (katt, atlasdot,
-    claude-duet, grok-ops), or a legacy per-bot or shared token, which all run as director-legacy.
+    claude-duet, grok-ops, and the ten Ops bots mel-exec-ops … mel-media-ops) or an Ops bot hash in
+    its own MELINDAOS_MCP_MEL_*_TOKEN_HASH variable. A legacy per-bot or shared token runs as
+    director-legacy. An Ops bot id in MELINDAOS_MCP_TOKEN_HASHES is rejected (503): those ids are not
+    director-legacy. Ops bots are read-only; Medify sections and the folder allow-list are in the matrix.
     tools/list shows only that agent's tools; see docs/security/PERMISSION_MATRIX.md. A legacy
     token's name (for example `grokbot`, or `shared`) is kept for logs, rate limits and audit rows,
     and keeps one bot's request_id and approvals apart from another's; it grants nothing.
@@ -94,7 +97,7 @@ Rules:
 - Never print the token or save it to a committed file.
 ```
 
-Server side (operator): give each agent its own token in `MELINDAOS_MCP_AGENT_TOKENS` (see `dashboard/.env.example`). Until a bot has moved, its legacy token in `MELINDAOS_MCP_TOKEN_HASHES` (one `name=sha256hex` entry per bot, comma-separated) keeps working as `director-legacy`: no clinical tools, writes only after a Director approval. A malformed entry, or a hash equal to another configured token, rejects every token with 503, so a typo is visible at once. The legacy `MELINDAOS_MCP_TOKEN_HASH` is still accepted as credential `shared`; remove both legacy settings once every bot has moved. A Vercel env change applies only after a redeploy. Per-bot tokens were issued on 2026-11-26, one per platform (the operator laptop and GrokBot, whose agents share one token); production holds only hashes.
+Server side (operator): give each agent its own token in `MELINDAOS_MCP_AGENT_TOKENS` (see `dashboard/.env.example`). Each Ops bot instead uses its own `MELINDAOS_MCP_MEL_*_TOKEN_HASH` (hash only; generate with `node dashboard/scripts/mcp-agent-token.mjs <agent-id>`). Until some other legacy client has moved, its token in `MELINDAOS_MCP_TOKEN_HASHES` (one `name=sha256hex` entry, comma-separated) keeps working as `director-legacy`: no clinical tools, writes only after a Director approval. Do not put an Ops bot id in that legacy list. A malformed entry, or a hash equal to another configured token, rejects every token with 503, so a typo is visible at once. The legacy `MELINDAOS_MCP_TOKEN_HASH` is still accepted as credential `shared`; remove both legacy settings once every bot has moved. A Vercel env change applies only after a redeploy. Per-bot tokens were issued on 2026-11-26, one per platform (the operator laptop and GrokBot, whose agents share one token); production holds only hashes.
 
 Diagnosing a 401: Vercel runtime logs carry `mcp_auth_rejected` with a `reason` (`missing`, `empty`, `format`, `mismatch`) and, for a mismatch, the first 8 hex characters of the presented token's SHA-256 (`fingerprint`). Compare it with the 8-character prefixes of the current hashes to tell a stale token from a wrong one. A successful token call logs `mcp_auth_ok` with the credential name.
 
