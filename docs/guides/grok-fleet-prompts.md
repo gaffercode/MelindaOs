@@ -2,6 +2,10 @@
 
 Sumber: paket Melinda Agentic Hospital OS 2026-09-07 (`agents/*.md`, `specialists/prisma.md`, `communications/GLOBAL_CONDUCT.md`, `orchestration/trust_domains.yaml`, `orchestration/authority_matrix.yaml`). Isinya disesuaikan dengan plan Sentraverse dan dengan akses MelindaOS yang ada per 30 November 2026.
 
+> **Armada ini bukan 10 bot Ops.** Prompt di bawah memakai satu identitas bersama, `grok-ops` (ATLAS, AEGIS, FLOW, OPS, NEXUS, PEOPLE, LEDGER, CLAIMS, GUARDIAN, PRISMA). Itu tetap terdokumentasi di sini dan tidak dihapus.
+>
+> Bot Ops yang terpisah (Executive, Finance, Hospital, Quality, Medical, Legal, People, Claims, Service, Media) punya id sendiri (`mel-exec-ops` … `mel-media-ops`), hanya baca agregat, dan **tidak** memakai `grok-ops`. Matriksnya: [`docs/security/PERMISSION_MATRIX.md`](../security/PERMISSION_MATRIX.md). Komunikasi bot Ops hanya lewat hub **Katt Von.D** (`katt`); mereka tidak punya tool tulis dan tidak saling berkirim pesan. Jangan menempel token di prompt mana pun.
+
 ## Catatan untuk Direktur sebelum memasang
 
 - **Satu identitas untuk semua.** Seluruh Grok Fleet memakai satu identitas MelindaOS, `grok-ops` (plan 7.1). Di audit, kesepuluh agent tercatat sebagai `grok-ops`. Yang membedakan hanya awalan `request_id` pada pengajuan tulis. Identitas per agent bisa ditambahkan nanti (plan 7.1, bot spesialis tambahan).
