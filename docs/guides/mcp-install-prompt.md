@@ -98,7 +98,7 @@ Server side (operator): give each agent its own token in `MELINDAOS_MCP_AGENT_TO
 
 Diagnosing a 401: Vercel runtime logs carry `mcp_auth_rejected` with a `reason` (`missing`, `empty`, `format`, `mismatch`) and, for a mismatch, the first 8 hex characters of the presented token's SHA-256 (`fingerprint`). Compare it with the 8-character prefixes of the current hashes to tell a stale token from a wrong one. A successful token call logs `mcp_auth_ok` with the credential name.
 
-Client side (this laptop): the raw token lives only in the Windows user env `MELINDAOS_MCP_TOKEN`. The committed `.mcp.json` already registers `melindaos-dashboard` and passes the token by `${MELINDAOS_MCP_TOKEN:-}`, so Claude Code opened at the capsule root needs no prompt. For an agent on another machine, give it the token through its own env or secret store, never in chat or a file.
+Client side (this laptop): Claude Code here is Claude Duet. Its raw token lives only in the Windows user env `MELINDAOS_CLAUDE_DUET_TOKEN`. The committed `.mcp.json` registers `melindaos-dashboard` with `${MELINDAOS_CLAUDE_DUET_TOKEN:-}` and hands the same token to `melindaos-agent` as `MELINDAOS_DASHBOARD_AGENT_TOKEN`, so Claude Code opened at the capsule root needs no prompt and is audited as `claude-duet`. AtlasDot runs in Codex desktop with `bearer_token_env_var = "MELINDAOS_ATLASDOT_TOKEN"`. For an agent on another machine, give it the token through its own env or secret store, never in chat or a file.
 
 ## Prompt 3 — Run the MAAF MCP (HTTP, operators only)
 
