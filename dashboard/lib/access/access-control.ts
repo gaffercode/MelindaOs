@@ -117,13 +117,25 @@ export const API_PERMISSIONS: readonly RouteRule[] = [
   { pattern: `${D}/public-news`, permission: "news.publish" },
   { pattern: `${D}/public-news/[id]`, permission: "news.publish" },
   { pattern: `${D}/satusehat/sync`, methods: ["POST"], permission: "executive.view" },
+  // The Director's answer on the MCP OAuth consent page (lib/mcp/oauth.ts); the page itself is public.
+  { pattern: "/api/oauth/authorize", methods: ["POST"], permission: "director.only" },
 ];
 
 /**
  * `METHOD /path` handlers open to a caller with no session by design. Each keeps its own
  * check (same-origin, rate limit, capability token); adding one here is a security decision.
  */
-export const PUBLIC_API_ROUTES: readonly string[] = ["POST /api/rujukan", "GET /api/public/news"];
+export const PUBLIC_API_ROUTES: readonly string[] = [
+  "POST /api/rujukan",
+  "GET /api/public/news",
+  // MCP OAuth for the claude.ai connector (lib/mcp/oauth.ts): discovery, client registration, the consent page and the
+  // token endpoint. None of them grants anything without the Director's answer on the consent page.
+  "GET /api/oauth/protected-resource",
+  "GET /api/oauth/server-metadata",
+  "POST /api/oauth/register",
+  "GET /api/oauth/authorize",
+  "POST /api/oauth/token",
+];
 
 /** `METHOD /pattern` handlers that a bot or capability token calls, never a signed-in person. They keep their own checks. */
 export const BOT_API_ROUTES: readonly string[] = [

@@ -334,6 +334,13 @@ describe("permission matrix snapshots", () => {
           "pattern": "/api/director/satusehat/sync",
           "permission": "executive.view",
         },
+        {
+          "methods": [
+            "POST",
+          ],
+          "pattern": "/api/oauth/authorize",
+          "permission": "director.only",
+        },
       ]
     `);
   });
