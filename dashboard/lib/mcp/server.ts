@@ -2,6 +2,7 @@ import { DirectorApiError, jsonResponse, rateLimit, readBoundedJson } from "../d
 import { logError } from "../log";
 import { agentMayUse, agentProfile, isOpsBot } from "./agents";
 import { authenticateMcp, credentialOf, type McpAuthContext } from "./auth";
+import { mcpChallenge } from "./oauth";
 import { executeMcpTool, MCP_ICONS, MCP_LOGO_URL, MCP_TOOLS, McpToolError } from "./tools";
 
 const MCP_PROTOCOL_VERSION = "2024-11-05";
@@ -115,13 +116,27 @@ async function handleJsonRpcMessage(message: unknown, ctx: McpAuthContext) {
   }
 }
 
+/**
+ * Authenticates, or answers 401 with a `WWW-Authenticate` challenge. When OAuth is on, the challenge points at the
+ * protected resource metadata, which is how claude.ai finds where to sign in.
+ */
+async function authenticateOrChallenge(request: Request): Promise<McpAuthContext | Response> {
+  try {
+    return await authenticateMcp(request);
+  } catch (error) {
+    if (!(error instanceof DirectorApiError) || error.status !== 401) throw error;
+    return jsonResponse({ error: error.message }, 401, { "WWW-Authenticate": mcpChallenge(request.headers.has("Authorization")) });
+  }
+}
+
 export async function handleMcpGet(request: Request): Promise<Response> {
   // Streamable HTTP clients open GET with Accept: text/event-stream for server messages. This server has no SSE stream,
   // and the MCP spec asks for 405 then; answering with discovery JSON makes clients reconnect in a loop.
   if (request.headers.get("accept")?.includes("text/event-stream")) {
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
-  const ctx = await authenticateMcp(request);
+  const ctx = await authenticateOrChallenge(request);
+  if (ctx instanceof Response) return ctx;
   return jsonResponse({
     status: "ready",
     protocolVersion: MCP_PROTOCOL_VERSION,
@@ -137,7 +152,8 @@ export async function handleMcpGet(request: Request): Promise<Response> {
 }
 
 export async function handleMcpPost(request: Request): Promise<Response> {
-  const ctx = await authenticateMcp(request);
+  const ctx = await authenticateOrChallenge(request);
+  if (ctx instanceof Response) return ctx;
   // One bucket per agent and credential, so one noisy bot cannot use up another's limit. File mode has no store to count in.
   if (ctx.config) await rateLimit(ctx.config, `mcp:${ctx.agentId}:${credentialOf(ctx)}`, MCP_CALLS_PER_MINUTE, 60);
   const body = await readBoundedJson(request, MAX_MCP_BODY_BYTES);

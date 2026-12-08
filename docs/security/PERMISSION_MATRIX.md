@@ -2,6 +2,8 @@
 
 Dashboard MCP is `POST /api/mcp` (`dashboard/lib/mcp/`). Default deny: an agent can call only the tools on its profile, and an unknown agent id can call none. Clinical tools stay on the Director's own session. This file is the matrix the root README points at.
 
+The claude.ai custom connector signs in with OAuth and always runs as the read-only `claude-duet` profile (credential `claude-oauth`); see [`docs/guides/claude-connector-oauth.md`](../guides/claude-connector-oauth.md).
+
 ## Two Grok fleets
 
 These are different fleets. This change does not delete either one.

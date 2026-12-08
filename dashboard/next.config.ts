@@ -59,6 +59,14 @@ const nextConfig: NextConfig = {
   // Keys are route globs. The map lives in scripts/trace-manifest.json, the single source shared
   // with scripts/trace-budget.mjs (a bare [id] is a character class, so dynamic segments are escaped there).
   outputFileTracingIncludes: traceManifest.nextIncludes,
+  // OAuth discovery for the MCP connector lives under /api/oauth; the well-known paths clients probe map onto it.
+  async rewrites() {
+    return [
+      { source: "/.well-known/oauth-protected-resource", destination: "/api/oauth/protected-resource" },
+      { source: "/.well-known/oauth-protected-resource/api/mcp", destination: "/api/oauth/protected-resource" },
+      { source: "/.well-known/oauth-authorization-server", destination: "/api/oauth/server-metadata" },
+    ];
+  },
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders },
