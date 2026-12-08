@@ -255,6 +255,7 @@ describe("MCP OAuth for the claude.ai connector", () => {
   it("refuses a wrong PKCE verifier, another client's code and an unknown grant", async () => {
     const clientId = ((await (await registerClient()).json()) as { client_id: string }).client_id;
     const other = ((await (await registerClient()).json()) as { client_id: string }).client_id;
+    expect(other).not.toBe(clientId);
     const page = await (await authorizeGet(new Request(authorizeUrl(clientId)))).text();
     const approved = await consent(hiddenRequest(page), "allow", { Cookie: await directorCookie(), Origin: ORIGIN });
     const code = returnUrl(await approved.text()).searchParams.get("code")!;

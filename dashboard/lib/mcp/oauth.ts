@@ -52,7 +52,8 @@ export type OAuthSettings = {
   resource: string;
 };
 
-type ClientPayload = { r: string[]; n: string; iat: number };
+/** `k` is random, so two registrations with the same metadata in the same second still get different client ids. */
+type ClientPayload = { r: string[]; n: string; iat: number; k: string };
 type RequestPayload = { c: string; r: string; cc: string; s: string | null; exp: number };
 type CodePayload = { c: string; r: string; cc: string; sub: string; cv: string; jti: string; exp: number };
 type TokenPayload = { c: string; sub: string; cv: string; aud: string; scope: string; jti: string; exp: number };
@@ -291,7 +292,7 @@ export async function registerClient(request: Request): Promise<Response> {
     }
     const name = typeof metadata.client_name === "string" && metadata.client_name.trim() ? metadata.client_name.trim().slice(0, 80) : "Klien MCP";
     const issuedAt = now();
-    const clientId = sign(settings.secret, "client", { r: redirects as string[], n: name, iat: issuedAt } satisfies ClientPayload);
+    const clientId = sign(settings.secret, "client", { r: redirects as string[], n: name, iat: issuedAt, k: randomBytes(8).toString("hex") } satisfies ClientPayload);
     logInfo("mcp_oauth_client_registered", { client: shortHash(clientId).slice(0, 8) });
     return oauthJson(
       {
