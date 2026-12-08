@@ -294,7 +294,11 @@ describe("MCP OAuth for the claude.ai connector", () => {
     const page = await authorizeGet(new Request(authorizeUrl(clientId)));
     expect(page.status).toBe(200);
     expect(page.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
-    const requestToken = hiddenRequest(await page.text());
+    // A form post from a no-referrer page carries Origin: null, which the origin check would refuse.
+    expect(page.headers.get("Referrer-Policy")).toBe("same-origin");
+    const html = await page.text();
+    expect(html).toContain('<meta name="referrer" content="same-origin">');
+    const requestToken = hiddenRequest(html);
 
     const signedOut = await consent(requestToken, "allow", { Origin: ORIGIN });
     expect(signedOut.status).toBe(401);
@@ -305,7 +309,9 @@ describe("MCP OAuth for the claude.ai connector", () => {
     expect((await consent(requestToken, "allow", { Cookie: cookie })).status).toBe(403);
     expect((await consent("mos-req.e30.forged", "allow", { Cookie: cookie, Origin: ORIGIN })).status).toBe(400);
 
-    const denied = returnUrl(await (await consent(requestToken, "deny", { Cookie: cookie, Origin: ORIGIN })).text());
+    const deniedPage = await consent(requestToken, "deny", { Cookie: cookie, Origin: ORIGIN });
+    expect(deniedPage.headers.get("Referrer-Policy")).toBe("no-referrer");
+    const denied = returnUrl(await deniedPage.text());
     expect(denied.searchParams.get("error")).toBe("access_denied");
     expect(denied.searchParams.get("code")).toBeNull();
   });

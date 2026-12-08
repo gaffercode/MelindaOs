@@ -329,10 +329,16 @@ export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char] ?? char);
 }
 
-function htmlPage(title: string, body: string, status = 200, head = ""): Response {
+/**
+ * `same-origin` on the consent page, because a browser sends `Origin: null` on a form post from a `no-referrer` page and
+ * the post must carry the real origin. Every other page (errors, the hand-back with the code) stays `no-referrer`.
+ */
+type PageReferrer = "no-referrer" | "same-origin";
+
+function htmlPage(title: string, body: string, status = 200, head = "", referrer: PageReferrer = "no-referrer"): Response {
   const html =
     `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-    `<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex, nofollow">${head}` +
+    `<meta name="referrer" content="${referrer}"><meta name="robots" content="noindex, nofollow">${head}` +
     `<title>${escapeHtml(title)}</title><style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
   return new Response(html, {
     status,
@@ -340,7 +346,7 @@ function htmlPage(title: string, body: string, status = 200, head = ""): Respons
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "private, no-store",
       "Content-Security-Policy": PAGE_CSP,
-      "Referrer-Policy": "no-referrer",
+      "Referrer-Policy": referrer,
       "X-Content-Type-Options": "nosniff",
       "X-Frame-Options": "DENY",
       "X-Robots-Tag": "noindex, nofollow",
@@ -385,7 +391,7 @@ function consentPage(settings: OAuthSettings, pending: RequestPayload, requestTo
     `<form method="post" action="${AUTHORIZE_PATH}"><input type="hidden" name="request" value="${escapeHtml(requestToken)}">` +
     `<button class="allow" type="submit" name="decision" value="allow">Izinkan</button>` +
     `<button class="deny" type="submit" name="decision" value="deny">Tolak</button></form>`;
-  return htmlPage("Izinkan akses MCP MelindaOS", body, status);
+  return htmlPage("Izinkan akses MCP MelindaOS", body, status, "", "same-origin");
 }
 
 /* ------------------------------------------------------------------ authorize */
