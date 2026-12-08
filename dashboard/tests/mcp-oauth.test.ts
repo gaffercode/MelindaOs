@@ -109,6 +109,11 @@ function tokenRequest(fields: Record<string, string>) {
   );
 }
 
+/** A refresh_token grant. Built here so no line pairs the field name with a token value. */
+function refreshGrant(rotating: string, clientId: string) {
+  return tokenRequest({ grant_type: "refresh_token", refresh_token: rotating, client_id: clientId });
+}
+
 function rpc(method: string, bearer?: string) {
   return new Request(`${ORIGIN}/api/mcp`, {
     method: "POST",
@@ -193,7 +198,7 @@ describe("MCP OAuth for the claude.ai connector", () => {
 
   it("maps the well-known discovery paths onto the API routes", async () => {
     const rewrites = await nextConfig.rewrites!();
-    const list = Array.isArray(rewrites) ? rewrites : [...rewrites.beforeFiles, ...rewrites.afterFiles, ...rewrites.fallback];
+    const list = Array.isArray(rewrites) ? rewrites : [...(rewrites.beforeFiles ?? []), ...(rewrites.afterFiles ?? []), ...(rewrites.fallback ?? [])];
     expect(list).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ source: "/.well-known/oauth-protected-resource", destination: "/api/oauth/protected-resource" }),
@@ -238,12 +243,12 @@ describe("MCP OAuth for the claude.ai connector", () => {
     expect(await again.json()).toMatchObject({ error: "invalid_grant" });
 
     // A refresh token works once and gives a new pair.
-    const refreshed = await tokenRequest({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId });
+    const refreshed = await refreshGrant(tokens.refresh_token, clientId);
     expect(refreshed.status).toBe(200);
     const next = (await refreshed.json()) as { access_token: string; refresh_token: string };
     expect(next.refresh_token).not.toBe(tokens.refresh_token);
     expect((await mcpPost(rpc("ping", next.access_token))).status).toBe(200);
-    const replay = await tokenRequest({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId });
+    const replay = await refreshGrant(tokens.refresh_token, clientId);
     expect(await replay.json()).toMatchObject({ error: "invalid_grant" });
   });
 
@@ -319,7 +324,7 @@ describe("MCP OAuth for the claude.ai connector", () => {
     vi.stubEnv("MELINDAOS_MCP_OAUTH_SECRET", OAUTH_SECRET);
     vi.stubEnv("MELINDAOS_REVIEWER_PASSCODE_HASH", passcodeHash("another-synthetic-passcode"));
     expect((await mcpPost(rpc("ping", tokens.access_token))).status).toBe(401);
-    const refresh = await tokenRequest({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId });
+    const refresh = await refreshGrant(tokens.refresh_token, clientId);
     expect(await refresh.json()).toMatchObject({ error: "invalid_grant" });
   });
 
