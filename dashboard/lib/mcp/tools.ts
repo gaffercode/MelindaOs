@@ -183,7 +183,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         request_id: REQUEST_ID_SCHEMA,
         approval_id: APPROVAL_ID_SCHEMA,
       },
-      required: ["path", "teks_usulan", "alasan"],
+      required: ["path", "teks_usulan", "alasan", "request_id"],
       additionalProperties: false,
     },
   },
@@ -617,6 +617,9 @@ function prepareApproval(tool: McpToolName, args: Record<string, unknown>, now: 
       return { resource: `${warta ? "warta" : "brief"}:${date}`, summary: `Terbitkan ${warta ? "Warta" : "Morning Brief"} ${date} dengan isi yang dikirim agent (lihat argumen lengkap)` };
     }
     case "usulkan_edit_dokumen": {
+      // Only the listed fields reach the stored approval, so nothing can ride along under another property name.
+      const extra = Object.keys(args).filter((key) => !["path", "bagian", "teks_usulan", "alasan", "request_id", "approval_id"].includes(key));
+      if (extra.length) throw new McpToolError(`Parameter tidak dikenal: ${extra.slice(0, 3).map((key) => key.replace(/[^A-Za-z0-9_]/g, "?").slice(0, 40)).join(", ")}.`);
       const target = knowledgeTarget(args.path);
       const text = typeof args.teks_usulan === "string" ? args.teks_usulan : "";
       const reason = short(args.alasan, 500);

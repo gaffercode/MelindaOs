@@ -157,8 +157,9 @@ const PROFILES: Readonly<Record<McpAgentId, McpAgentProfile>> = {
   "mel-service-ops": profile("mel-service-ops", "Service Ops (waktu tunggu, kunjungan)", ["agent_overview", "baca_task_vault", "baca_warta", "baca_medify"], { medifySections: ["outpatient", "igd_visits", "patients"] }),
   "mel-media-ops": profile("mel-media-ops", "Media Ops (komunikasi publik)", ["agent_overview", "baca_warta"], { medifySections: [], knowledgePaths: null }),
   "director-legacy": profile("director-legacy", "Token bersama lama (migrasi)", ALL_TOOLS.filter((tool) => !CLINICAL_TOOLS.includes(tool))),
-  director: profile("director", "Sesi Direktur", ALL_TOOLS),
-  "local-file": profile("local-file", "Mode lokal tanpa login", ALL_TOOLS),
+  // A proposal is queued only from a token, so the session and local mode do not list it.
+  director: profile("director", "Sesi Direktur", ALL_TOOLS.filter((tool) => tool !== "usulkan_edit_dokumen")),
+  "local-file": profile("local-file", "Mode lokal tanpa login", ALL_TOOLS.filter((tool) => tool !== "usulkan_edit_dokumen")),
 };
 
 /** Folder names an Ops knowledge bot never receives, even when the rest of the path is in its allow-list. */

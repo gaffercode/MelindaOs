@@ -91,10 +91,18 @@ describe("usulkan_edit_dokumen", () => {
     expect(requests).toHaveLength(0);
   });
 
+  it("refuses a property outside the schema, so nothing rides along under another name", async () => {
+    const { config, requests } = store();
+    await expect(executeMcpTool("usulkan_edit_dokumen", { ...proposal, "Ny. Sintetis RM 123456": "x" }, token(config))).rejects.toThrow(/tidak dikenal/);
+    expect(requests).toHaveLength(0);
+  });
+
   it("refuses the Director session and local mode, where nothing would be stored", async () => {
+    expect(agentMayUse("director", "usulkan_edit_dokumen")).toBe(false);
+    expect(agentMayUse("local-file", "usulkan_edit_dokumen")).toBe(false);
     const director: McpAuthContext = { agentId: "director", mode: "director_session", credential: "director", config: null };
     const local: McpAuthContext = { agentId: "local-file", mode: "file", credential: "local", config: null };
-    await expect(executeMcpTool("usulkan_edit_dokumen", proposal, director)).rejects.toThrow(/hanya untuk token/);
-    await expect(executeMcpTool("usulkan_edit_dokumen", proposal, local)).rejects.toThrow(/hanya untuk token/);
+    await expect(executeMcpTool("usulkan_edit_dokumen", proposal, director)).rejects.toThrow(/tidak diizinkan/);
+    await expect(executeMcpTool("usulkan_edit_dokumen", proposal, local)).rejects.toThrow(/tidak diizinkan/);
   });
 });
