@@ -12,6 +12,11 @@ vi.mock("@/lib/work-schedule/sync-and-feedback", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/work-schedule/sync-and-feedback")>()),
   syncTodayAllPages: vi.fn(async () => ({ outcome: "partial" })),
 }));
+// One indexed document for usulkan_edit_dokumen; nothing else in this file reads knowledge.
+vi.mock("@/lib/repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/repository")>()),
+  loadKnowledgeDocuments: async () => [{ path: "knowledge/01_HOSPITAL/sintetis/operasional.md", category: "A", title: "Operasional umum", docId: "OPS-1", domain: "Sintetis", department: "", lastReviewed: "", tags: [], searchableText: "operasional umum" }],
+}));
 vi.mock("@/lib/medify/medify-snapshot-store", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/medify/medify-snapshot-store")>()),
   readMedifySnapshot: vi.fn(async () => ({ snapshot: null })),
@@ -442,6 +447,20 @@ describe("approval-gated MCP writes", () => {
     await decideApproval(store.config, pending.approval_id, "director:qa", "approved");
     // The same request a day later names another date, so the approval does not cover it.
     await expect(executeMcpTool("sinkronkan_halaman", { request_id: "grok-sync-0001", approval_id: pending.approval_id }, ctx, new Date("2026-11-17T03:00:00Z"))).rejects.toThrow(/tidak cocok/);
+  });
+
+  it("runs an approved document proposal once, keeps its text, and changes nothing else", async () => {
+    const store = gateStore();
+    const ctx: McpAuthContext = { agentId: "company-docs", mode: "agent_token", config: store.config };
+    const args = { path: "knowledge/01_HOSPITAL/sintetis/operasional.md", teks_usulan: "Jam layanan 07.00-21.00 WIB.", alasan: "Jam berubah.", request_id: "docs-edit-0001" };
+    const pending = (await executeMcpTool("usulkan_edit_dokumen", args, ctx, now)) as Pending;
+    expect(pending.status).toBe("approval_required");
+    await decideApproval(store.config, pending.approval_id, "director:qa", "approved");
+    await expect(executeMcpTool("usulkan_edit_dokumen", { ...args, approval_id: pending.approval_id }, ctx, now)).resolves.toMatchObject({ status: "disetujui", path: args.path });
+    await expect(executeMcpTool("usulkan_edit_dokumen", { ...args, approval_id: pending.approval_id }, ctx, now)).resolves.toMatchObject({ status: "sudah_dijalankan" });
+    const approval = store.approvals.get(pending.approval_id);
+    expect(approval?.status).toBe("completed");
+    expect(approval?.args).toMatchObject({ teks_usulan: args.teks_usulan });
   });
 
   it("lets the Director session write directly and still audits it", async () => {

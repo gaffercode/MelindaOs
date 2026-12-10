@@ -5,7 +5,7 @@ Env names, paths and tools were read from the code on 2026-11-20.
 
 | Server | Code | Transport | Purpose |
 |---|---|---|---|
-| Dashboard MCP | `dashboard/app/api/mcp/route.ts`, `dashboard/lib/mcp/` | HTTP JSON-RPC at `/api/mcp` | 20 dashboard tools (documents, schedules, Task Vault, Morning Brief, Warta, Medify; clinical handover, roster and incidents for the Director session only) |
+| Dashboard MCP | `dashboard/app/api/mcp/route.ts`, `dashboard/lib/mcp/` | HTTP JSON-RPC at `/api/mcp` | 21 dashboard tools (documents, document edit proposals, schedules, Task Vault, Morning Brief, Warta, Medify; clinical handover, roster and incidents for the Director session only) |
 | Agent MCP (Python) | `runtime/src/melinda_agent_mcp/server.py` | stdio (default) or Streamable HTTP | knowledge base, repo file reads, bridge to dashboard and MAAF |
 | MAAF | `runtime/src/melinda_maaf/mcp_server.py` | Streamable HTTP at `/mcp` | 13 hospital tools behind the risk gateway (L1–L5) |
 
@@ -87,7 +87,7 @@ Steps:
 2. Register it:
    claude mcp add --transport http melindaos-dashboard <BASE_URL>/api/mcp \
      --header "Authorization: Bearer ${MELINDAOS_MCP_TOKEN}"
-3. Verify tools/list returns 20 tools, including agent_overview, cari_dokumen, baca_dokumen,
+3. Verify tools/list returns 21 tools, including agent_overview, cari_dokumen, baca_dokumen,
    baca_jadwal, baca_task_vault, baca_morning_brief, baca_warta, baca_medify, baca_handover, baca_roster, baca_insiden.
 4. Call agent_overview and report the result.
 

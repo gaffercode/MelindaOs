@@ -13,6 +13,7 @@ export const MCP_CANONICAL_TOOLS = [
   "daftar_dokumen",
   "cari_dokumen",
   "baca_dokumen",
+  "usulkan_edit_dokumen",
   "baca_jadwal",
   "simpan_jadwal",
   "baca_jadwal_struktural",
@@ -97,7 +98,7 @@ export const OPS_BOT_TOKEN_ENV: Readonly<Record<OpsBotId, string>> = {
 };
 
 /** Agents with their own token. */
-export const EXTERNAL_AGENT_IDS = ["katt", "atlasdot", "claude-duet", "grok-ops", ...OPS_BOT_IDS] as const;
+export const EXTERNAL_AGENT_IDS = ["katt", "atlasdot", "claude-duet", "grok-ops", "company-docs", ...OPS_BOT_IDS] as const;
 export type ExternalAgentId = (typeof EXTERNAL_AGENT_IDS)[number];
 
 /** director: signed-in Director session; director-legacy: the old shared token; local-file: unprotected local mode. */
@@ -142,6 +143,9 @@ const PROFILES: Readonly<Record<McpAgentId, McpAgentProfile>> = {
   "claude-duet": profile("claude-duet", "Claude Duet (riset dan assurance)", ["agent_overview", ...KNOWLEDGE_READ, "baca_task_vault", "baca_morning_brief", "baca_warta", "baca_medify"]),
   // Older Grok Fleet (ATLAS, AEGIS, FLOW, …). Not one of the ten Ops bots, and not a least-privilege profile.
   "grok-ops": profile("grok-ops", "Grok Fleet bersama (bukan bot Ops)", [...ADMIN_READ, "baca_medify", "ubah_status_tugas", "sinkronkan_halaman"]),
+  // Company Docs bot: searches and reads every document a token may see, and proposes edits. A proposal only queues a
+  // Director approval; the approved text is applied to the repository by a pull request, never by this server.
+  "company-docs": profile("company-docs", "Company Docs (cari dan usulkan edit dokumen)", ["agent_overview", ...KNOWLEDGE_READ, "usulkan_edit_dokumen"], { medifySections: [] }),
   "mel-exec-ops": profile("mel-exec-ops", "Executive Ops (ringkas eksekutif, BSC)", ["agent_overview", "baca_morning_brief", "baca_warta", "baca_task_vault", "baca_tugas", "baca_jadwal_struktural", "baca_medify"], { medifySections: EXEC_MEDIFY }),
   "mel-finance-ops": profile("mel-finance-ops", "Finance Ops (agregat keuangan)", ["agent_overview", "baca_task_vault", "baca_morning_brief", "baca_medify"], { medifySections: ["finance", "pharmacy", "payer"] }),
   "mel-hospital-ops": profile("mel-hospital-ops", "Hospital Ops (BOR/ALOS, alur pasien)", ["agent_overview", "baca_task_vault", "baca_tugas", "baca_jadwal_struktural", "baca_morning_brief", "baca_medify"], { medifySections: ["bed", "outpatient", "igd_visits", "igd_diagnoses", "inpatient", "diagnostics"] }),
@@ -153,8 +157,9 @@ const PROFILES: Readonly<Record<McpAgentId, McpAgentProfile>> = {
   "mel-service-ops": profile("mel-service-ops", "Service Ops (waktu tunggu, kunjungan)", ["agent_overview", "baca_task_vault", "baca_warta", "baca_medify"], { medifySections: ["outpatient", "igd_visits", "patients"] }),
   "mel-media-ops": profile("mel-media-ops", "Media Ops (komunikasi publik)", ["agent_overview", "baca_warta"], { medifySections: [], knowledgePaths: null }),
   "director-legacy": profile("director-legacy", "Token bersama lama (migrasi)", ALL_TOOLS.filter((tool) => !CLINICAL_TOOLS.includes(tool))),
-  director: profile("director", "Sesi Direktur", ALL_TOOLS),
-  "local-file": profile("local-file", "Mode lokal tanpa login", ALL_TOOLS),
+  // A proposal is queued only from a token, so the session and local mode do not list it.
+  director: profile("director", "Sesi Direktur", ALL_TOOLS.filter((tool) => tool !== "usulkan_edit_dokumen")),
+  "local-file": profile("local-file", "Mode lokal tanpa login", ALL_TOOLS.filter((tool) => tool !== "usulkan_edit_dokumen")),
 };
 
 /** Folder names an Ops knowledge bot never receives, even when the rest of the path is in its allow-list. */

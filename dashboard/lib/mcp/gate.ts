@@ -17,6 +17,7 @@ export const CONSEQUENTIAL_TOOLS: ReadonlySet<McpToolName> = new Set<McpToolName
   "terbitkan_morning_brief",
   "terbitkan_warta",
   "sinkronkan_halaman",
+  "usulkan_edit_dokumen",
 ]);
 
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "consumed" | "completed" | "failed" | "expired";

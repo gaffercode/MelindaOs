@@ -170,6 +170,24 @@ export const MCP_TOOLS: McpToolDefinition[] = [
     },
   },
   {
+    name: "usulkan_edit_dokumen",
+    description:
+      "Usulkan perubahan isi satu dokumen knowledge (path dari cari_dokumen/baca_dokumen). Tidak mengubah apa pun langsung: usulan menunggu persetujuan Direktur, lalu diterapkan ke repo lewat pull request.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", minLength: 1, maxLength: 150 },
+        bagian: { type: "string", maxLength: 200, description: "Judul bagian yang diubah, persis seperti di baca_dokumen. Kosongkan bila seluruh dokumen." },
+        teks_usulan: { type: "string", minLength: 1, maxLength: 20000, description: "Teks baru untuk bagian itu, dalam Markdown." },
+        alasan: { type: "string", minLength: 1, maxLength: 500 },
+        request_id: REQUEST_ID_SCHEMA,
+        approval_id: APPROVAL_ID_SCHEMA,
+      },
+      required: ["path", "teks_usulan", "alasan", "request_id"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "baca_jadwal",
     description: "Baca jadwal Direktur dan kesiapan rapat Executive Office untuk satu tanggal (YYYY-MM-DD).",
     inputSchema: {
@@ -536,16 +554,30 @@ function hasVaultTag(value: unknown): boolean {
   return flat.includes("[STATUS:") || flat.includes("[PIHAK3:") || flat.includes("EKSEKUTIF]") || flat.includes("[EKSEKUTIF");
 }
 
+const MAX_PROPOSAL_CHARS = 20_000;
+
+function knowledgeTarget(raw: unknown): string {
+  return typeof raw === "string" ? raw.trim().replace(/\\/g, "/").replace(/^\/+/, "") : "";
+}
+
+/** The proposed document, found the way baca_dokumen finds it: a hidden document answers exactly like a missing one. */
+async function proposalDocument(args: Record<string, unknown>, ctx: McpAuthContext): Promise<KnowledgeDocument> {
+  const target = knowledgeTarget(args.path);
+  const docs = visibleDocuments(await loadKnowledgeDocuments(), ctx);
+  const doc = docs.find((d) => d.path === target || d.path === `knowledge/${target}`) ?? docs.find((d) => d.docId && d.docId.toLowerCase() === target.toLowerCase());
+  if (!doc) throw new McpToolError(`Dokumen '${target}' tidak ditemukan di indeks knowledge APPROVED.`);
+  return doc;
+}
+
 /**
  * What a consequential call changes and what the Director reads before approving. It validates the arguments first, so
  * no approval is queued for an invalid call and no patient identifier reaches the approval, the audit or the panel.
  * The date is resolved, so an approval for one day cannot run on another.
  */
 function prepareApproval(tool: McpToolName, args: Record<string, unknown>, now: Date): { resource: string; summary: string } {
-  // The approval id is a server-issued UUID, not agent text; its random digits must not read as a patient identifier.
-  const scanned: Record<string, unknown> = { ...args };
-  delete scanned.approval_id;
-  assertNoPhi(scanned);
+  // Scanned as stored: without the approval id (a server UUID whose digits must not read as a patient identifier) and
+  // without format characters, so a zero-width character cannot split an identifier that the stored text then shows.
+  assertNoPhi(reviewArgs(args));
   // Format characters (bidi overrides, zero-width) are dropped, so agent text cannot disguise itself in the panel.
   const short = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/\p{Cf}/gu, "").trim().replace(/\s+/g, " ").slice(0, max) : "");
   switch (tool) {
@@ -583,6 +615,20 @@ function prepareApproval(tool: McpToolName, args: Record<string, unknown>, now: 
       const contentDate = (content as Record<string, unknown>)[warta ? "date" : "dateIso"];
       if (contentDate !== date) throw new McpToolError(`Tanggal di isi ${warta ? "Warta" : "Morning Brief"} (${String(contentDate)}) harus sama dengan tanggal ${date}.`);
       return { resource: `${warta ? "warta" : "brief"}:${date}`, summary: `Terbitkan ${warta ? "Warta" : "Morning Brief"} ${date} dengan isi yang dikirim agent (lihat argumen lengkap)` };
+    }
+    case "usulkan_edit_dokumen": {
+      // Only the listed fields reach the stored approval, so nothing can ride along under another property name.
+      const extra = Object.keys(args).filter((key) => !["path", "bagian", "teks_usulan", "alasan", "request_id", "approval_id"].includes(key));
+      if (extra.length) throw new McpToolError(`Parameter tidak dikenal: ${extra.slice(0, 3).map((key) => key.replace(/[^A-Za-z0-9_]/g, "?").slice(0, 40)).join(", ")}.`);
+      const target = knowledgeTarget(args.path);
+      const text = typeof args.teks_usulan === "string" ? args.teks_usulan : "";
+      const reason = short(args.alasan, 500);
+      if (!target || target.length > 150) throw new McpToolError("Parameter 'path' wajib diisi, paling panjang 150 karakter.");
+      if (!text.trim() || text.length > MAX_PROPOSAL_CHARS) throw new McpToolError(`Parameter 'teks_usulan' wajib diisi, paling panjang ${MAX_PROPOSAL_CHARS} karakter; pecah usulan besar per bagian.`);
+      if (!reason) throw new McpToolError("Parameter 'alasan' wajib diisi.");
+      if (args.bagian !== undefined && (typeof args.bagian !== "string" || args.bagian.length > 200)) throw new McpToolError("Parameter 'bagian' harus teks, paling panjang 200 karakter.");
+      const section = short(args.bagian, 80);
+      return { resource: `dokumen:${target}`, summary: `Usulan edit ${target}${section ? ` (bagian "${section}")` : ""}: ${short(args.alasan, 160)} (lihat teks lengkap di argumen)` };
     }
     default: {
       const date = resolveDate(args.date, now);
@@ -692,7 +738,9 @@ async function runApprovedSteps(
 ): Promise<unknown> {
   if (!ctx.config) throw new McpToolError("Tool tulis dari token butuh penyimpanan Supabase untuk persetujuan Direktur.");
   const requestId = requestIdFor(args, ctx) as string;
-  const { resource, summary } = prepareApproval(tool, args, now);
+  let { resource, summary } = prepareApproval(tool, args, now);
+  // A proposal is bound to the document's own path, however the agent named it (doc_id, with or without knowledge/).
+  if (tool === "usulkan_edit_dokumen") ({ resource, summary } = prepareApproval(tool, { ...args, path: (await proposalDocument(args, ctx)).path }, now));
   bind(requestId, resource);
   const binding = { requester: ctx.agentId, tool, resource, requestId, payloadHash: approvalPayloadHash(tool, args) };
 
@@ -1312,6 +1360,17 @@ async function runTool(name: string, args: Record<string, unknown>, ctx: McpAuth
       return readClinical("roster", args, ctx, now);
     case "baca_insiden":
       return readClinical("insiden", args, ctx, now);
+
+    case "usulkan_edit_dokumen": {
+      // Only a token's call is queued for the Director; any other caller would get an answer with nothing stored.
+      if (!tokenCaller(ctx)) throw new McpToolError("usulkan_edit_dokumen hanya untuk token agent; Direktur mengubah dokumen langsung di repo lewat pull request.");
+      const doc = await proposalDocument(args, ctx);
+      return {
+        status: "disetujui",
+        path: doc.path,
+        pesan: "Usulan disetujui dan tersimpan di persetujuan Direktur. Dokumen belum berubah: perubahan diterapkan ke repo lewat pull request dan tampil setelah build berikutnya.",
+      };
+    }
 
     case "sinkronkan_halaman": {
       const date = resolveDate(args.date, now);
